@@ -27,5 +27,6 @@ Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 | [`../CHANGELOG.md`](../CHANGELOG.md) | Cambios visibles |
 | [`guias_y_contexto/INSTRUCCIONES.md`](guias_y_contexto/INSTRUCCIONES.md) | Guía de uso completa y solución de problemas |
 | [`guias_y_contexto/PLAN_DE_MEJORAS.md`](guias_y_contexto/PLAN_DE_MEJORAS.md) | Comparativa con proyectos similares, backlog y estado de cada mejora |
+| [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md) | Mejoras técnicas, dependencias, SOCKS, portapapeles y empaquetado |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md) | Adopción de la metodología y auditoría inicial |
 | [`_archivo/2026-11-03_pre_adopcion/`](_archivo/2026-11-03_pre_adopcion/) | `CLAUDE.md` y `README.md` anteriores a la adopción |

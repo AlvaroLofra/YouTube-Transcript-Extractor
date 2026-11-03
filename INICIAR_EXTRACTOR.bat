@@ -17,6 +17,13 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
+:: Instalar dependencias si faltan (solo la primera vez)
+python -c "import youtube_transcript_api" > nul 2>&1
+if %errorlevel% neq 0 (
+    echo Instalando dependencias, un momento...
+    python -m pip install -r requirements.txt
+)
+
 :: Ejecutar el extractor en modo interactivo
 python extractor.py
 

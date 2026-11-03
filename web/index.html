@@ -17,6 +17,7 @@
     <div class="card">
       <form id="f" class="row">
         <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=..." autofocus required aria-label="Enlace del vídeo">
+        <button class="sec" id="paste-btn" type="button" title="Pegar enlace del portapapeles" aria-label="Pegar enlace del portapapeles">📋 Pegar</button>
         <button id="go" type="submit">Transcribir</button>
       </form>
       <details class="opts">
@@ -122,6 +123,20 @@ $('f').addEventListener('submit', async e => {
   } catch (err) { st.className = 'err'; st.textContent = err.message; }
   go.disabled = false;
 });
+$('paste-btn').onclick = async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      $('url').value = text.trim();
+      $('url').focus();
+    }
+  } catch {
+    const st = $('status');
+    st.className = 'hint';
+    st.textContent = 'No se pudo leer el portapapeles (permiso denegado en el navegador). Pega con Ctrl+V.';
+    setTimeout(() => { if (st.className === 'hint') st.textContent = ''; }, 3500);
+  }
+};
 $('folder').onclick = () => post('/api/open-folder', { folder });
 $('copy').onclick = async () => {
   try {

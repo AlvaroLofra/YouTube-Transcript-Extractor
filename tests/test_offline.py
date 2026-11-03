@@ -321,3 +321,66 @@ def test_command_line_overrides_config(tmp_path):
                                           "--retry", "1", "--proxy", "http://p:1"]))
     assert cfg["formats"] == ["srt", "vtt", "json"] and cfg["clean"] is False
     assert cfg["retry"] == 1 and cfg["proxy"] == "http://p:1"
+
+
+# ------------------------------------------------------------------ CLI, portapapeles y SOCKS
+
+def test_cli_parser_clipboard_option():
+    parser = extractor.build_parser()
+    args = parser.parse_args(["--clipboard"])
+    assert args.clipboard is True
+    args_short = parser.parse_args(["-c"])
+    assert args_short.clipboard is True
+
+
+def test_cli_get_clipboard_text_returns_string():
+    text = extractor.get_clipboard_text()
+    assert isinstance(text, str)
+
+
+def test_socks_proxy_configuration(monkeypatch):
+    seen = {}
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            seen["opened"] = True
+            return "ok"
+
+    def fake_build_opener(handler):
+        seen["handler"] = handler
+        return FakeOpener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", fake_build_opener)
+    ytpage.set_proxy("socks5://user:pass@proxy.socks:1080")
+    try:
+        res = ytpage.open_url(urllib.request.Request("https://example.com"))
+        assert res == "ok"
+    finally:
+        ytpage.set_proxy(None)
+
+    assert "handler" in seen
+    # Handler debe ser de tipo SocksiPyHandler
+    assert hasattr(seen["handler"], "args")
+    args = seen["handler"].args
+    assert args[1] == "proxy.socks" and args[2] == 1080 and args[4] == "user" and args[5] == "pass"
+
+
+def test_cli_clipboard_detects_url(monkeypatch):
+    import cli
+    monkeypatch.setattr(cli, "get_clipboard_text", lambda: "https://www.youtube.com/watch?v=12345678901")
+    called = {}
+
+    def fake_process(url, out_dir, **kwargs):
+        called["url"] = url
+        return {
+            "title": "Clip Test", "author": "Canal", "lang_desc": "es", "chapters": [],
+            "folder": "test_folder", "files": {}, "chapter_files": [], "warnings": []
+        }
+
+    monkeypatch.setattr(extractor, "process_youtube_video", fake_process)
+    monkeypatch.setattr(cli, "print_result", lambda res: None)
+    monkeypatch.setattr("sys.argv", ["extractor.py", "--clipboard"])
+
+    cli.main()
+    assert called["url"] == "https://www.youtube.com/watch?v=12345678901"
+

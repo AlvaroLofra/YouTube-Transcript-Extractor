@@ -6,6 +6,11 @@ El proyecto aún no ha publicado ninguna versión numerada. Esta lista se ha rec
 
 ## [Sin publicar]
 ### Añadido
+- Detección y atajo de portapapeles: flag `--clipboard` (`-c`) en CLI, sugerencia automática en modo interactivo y botón «📋 Pegar» en la web local.
+- Lanzador Windows `INICIAR_DESDE_PORTAPAPELES.bat`.
+- Soporte para proxies SOCKS4 y SOCKS5 vía `PySocks` en `ytpage.py` y `extractor.py`.
+- Script y lanzador de compilación para Windows en ejecutables independientes `.exe` (`build_exe.py` y `COMPILAR_EXE.bat`).
+- Archivo de dependencias de desarrollo `requirements-dev.txt`.
 - Salidas opcionales: Markdown con enlaces de tiempo, SRT, VTT, un archivo por capítulo y descripción.
 - Fecha, duración y vistas del vídeo en los resultados.
 - Limpieza opcional de `[Music]`, ♪ y `>>`.
@@ -15,5 +20,8 @@ El proyecto aún no ha publicado ninguna versión numerada. Esta lista se ha rec
 - Avisos cuando YouTube no responde o cambia su página.
 
 ### Cambiado
+- Modularización de `extractor.py` (< 400 líneas): lógica de consola e interactiva separada en `cli.py` manteniendo re-exportación total para compatibilidad.
+- Versiones de dependencias fijadas estrictamente en `requirements.txt`.
+- `INICIAR_EXTRACTOR.bat` ahora comprueba e instala dependencias automáticamente si faltan.
 - Una frase sin cerrar pasa al capítulo siguiente en la versión de lectura, solo con subtítulos con puntuación.
 - Si dos vídeos tienen el mismo título, cada uno usa su propia carpeta.

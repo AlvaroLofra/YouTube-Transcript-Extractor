@@ -19,7 +19,7 @@ _proxy_url: Optional[str] = None
 
 
 def set_proxy(url: Optional[str]) -> None:
-    """Proxy HTTP/HTTPS para todas las peticiones propias (None o '' lo desactiva)."""
+    """Proxy HTTP/HTTPS/SOCKS para todas las peticiones propias (None o '' lo desactiva)."""
     global _proxy_url
     _proxy_url = url or None
 
@@ -30,6 +30,27 @@ def get_proxy() -> Optional[str]:
 
 def open_url(req: urllib.request.Request, timeout: float = 20):
     if _proxy_url:
+        proxy_lower = _proxy_url.lower()
+        if proxy_lower.startswith(("socks4://", "socks4a://", "socks5://", "socks5h://")):
+            try:
+                import socks
+                import sockshandler
+                from urllib.parse import urlparse
+                parsed = urlparse(_proxy_url)
+                proxy_type = socks.PROXY_TYPE_SOCKS4 if "socks4" in parsed.scheme else socks.PROXY_TYPE_SOCKS5
+                rdns = parsed.scheme in ("socks5h", "socks4a", "socks5")
+                handler = sockshandler.SocksiPyHandler(
+                    proxy_type,
+                    parsed.hostname,
+                    parsed.port or 1080,
+                    rdns,
+                    parsed.username,
+                    parsed.password,
+                )
+                opener = urllib.request.build_opener(handler)
+                return opener.open(req, timeout=timeout)
+            except ImportError:
+                raise RuntimeError("Se especificó un proxy SOCKS pero 'PySocks' no está instalado. Instálalo con: pip install PySocks")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": _proxy_url, "https": _proxy_url}))
         return opener.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)

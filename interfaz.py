@@ -24,7 +24,11 @@ from extractor import DEFAULT_OUT_DIR, VALID_FORMATS, load_config, process_youtu
 from formatos import format_timestamp
 from ytpage import set_proxy
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_DIR = (
+    Path(sys._MEIPASS) / "web"
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS")
+    else Path(__file__).resolve().parent / "web"
+)
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 
