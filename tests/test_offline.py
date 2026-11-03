@@ -1,0 +1,323 @@
+"""Pruebas que NO usan internet: páginas sintéticas, transcripciones falsas y archivos temporales."""
+import json
+import urllib.request
+
+import pytest
+from youtube_transcript_api import TranscriptsDisabled
+
+import extractor
+import formatos
+import ytpage
+from conftest import CHAPTERS, SNIPPETS, VIDEO_ID, make_page
+
+
+# ------------------------------------------------------------------ página de YouTube
+
+def test_analyze_page_reads_chapters_and_metadata():
+    info = ytpage.analyze_watch_page(make_page())
+    assert info["chapters"] == CHAPTERS
+    assert info["upload_date"] == "2024-02-03"
+    assert info["duration_seconds"] == 60
+    assert info["views"] == 1234
+    assert info["title"] == "Curso de prueba" and info["author"] == "Canal Test"
+    assert "};" in info["description"]          # el JSON se lee entero aunque el texto tenga llaves
+    assert info["warnings"] == []
+
+
+def test_analyze_page_falls_back_to_description_chapters():
+    desc = "Índice:\n0:00 Inicio\n1:30 Segundo\n3:00 Tercero"
+    info = ytpage.analyze_watch_page(make_page(chapters=[], description=desc))
+    assert [c["title"] for c in info["chapters"]] == ["Inicio", "Segundo", "Tercero"]
+    assert info["chapters"][1]["start"] == 90
+
+
+def test_analyze_page_warnings():
+    empty = ytpage.analyze_watch_page("")
+    assert empty["chapters"] == [] and "No se pudo leer la página" in empty["warnings"][0]
+    changed = ytpage.analyze_watch_page("<html>nada conocido</html>")
+    assert changed["chapters"] == [] and "cambiado" in changed["warnings"][0]
+
+
+def test_proxy_is_used_for_requests(monkeypatch):
+    seen = {}
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            seen["opened"] = True
+            return "respuesta"
+
+    def fake_build_opener(handler):
+        seen["proxies"] = handler.proxies
+        return FakeOpener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", fake_build_opener)
+    ytpage.set_proxy("http://proxy.local:8080")
+    try:
+        assert ytpage.open_url(urllib.request.Request("https://example.com")) == "respuesta"
+    finally:
+        ytpage.set_proxy(None)
+    assert seen["proxies"] == {"http": "http://proxy.local:8080", "https": "http://proxy.local:8080"}
+    assert ytpage.get_proxy() is None
+
+
+# ------------------------------------------------------------------ formatos
+
+def test_clean_snippets_removes_noise_and_empty_segments():
+    raw = [{"start": 0, "duration": 1, "text": t} for t in
+           ["[Music]", ">> Hola", "♪ la la ♪", "[Aplausos] Gracias", "&gt;&gt; Adiós", "♪♪", "- Sí"]]
+    assert [s["text"] for s in formatos.clean_snippets(raw)] == ["Hola", "la la", "Gracias", "Adiós", "Sí"]
+
+
+def test_srt_and_vtt_have_no_overlaps():
+    snips = [{"start": 0.0, "duration": 5.0, "text": "uno"}, {"start": 3.0, "duration": 2.0, "text": "dos"}]
+    srt = formatos.build_srt(snips)
+    assert srt.startswith("1\n00:00:00,000 --> 00:00:03,000\nuno\n\n2\n00:00:03,000 --> 00:00:05,000\ndos")
+    vtt = formatos.build_vtt(snips)
+    assert vtt.startswith("WEBVTT\n\n00:00:00.000 --> 00:00:03.000\nuno")
+
+
+def test_markdown_has_frontmatter_index_and_time_links():
+    meta = {"title": 'Curso "X"', "author": "Canal", "upload_date": "2024-02-03", "duration_seconds": 60}
+    md = formatos.build_markdown(SNIPPETS, meta, VIDEO_ID, "es", CHAPTERS)
+    assert md.startswith('---\ntitle: "Curso \\"X\\""\n')
+    assert "upload_date: 2024-02-03" in md and "chapters: 3" in md
+    assert f"- [00:20](https://youtu.be/{VIDEO_ID}?t=20) Enlaces" in md
+    assert "## Índice" in md and "## Enlaces" in md
+
+
+def test_chapter_files():
+    meta = {"title": "T", "author": "A"}
+    files = formatos.build_chapter_files(SNIPPETS, meta, CHAPTERS)
+    assert [n for n, _ in files] == ["01 - Intro.txt", "02 - Enlaces.txt", "03 - Imágenes.txt"]
+    assert "Capítulo 2 de 3" in files[1][1] and "Ahora los enlaces." in files[1][1]
+    assert formatos.build_chapter_files(SNIPPETS, meta, []) == []
+
+
+def test_reading_version_moves_unfinished_sentence_to_next_chapter():
+    snips = [
+        {"start": 0.0, "duration": 4.0, "text": "Primera frase."},
+        {"start": 8.0, "duration": 4.0, "text": "Segunda frase."},
+        {"start": 17.0, "duration": 3.0, "text": "y esta queda a medias"},
+        {"start": 20.0, "duration": 4.0, "text": "continúa aquí."},
+    ]
+    chapters = [{"start": 0, "title": "A"}, {"start": 20, "title": "B"}]
+    meta = {"title": "T", "author": "A"}
+    con, sin = formatos.build_text_versions(snips, meta, VIDEO_ID, "es", chapters)
+    assert sin.index("## B") < sin.index("y esta queda a medias continúa aquí.")   # lectura: la frase va junta
+    assert con.index("y esta queda a medias") < con.index("## [00:20] B")           # con tiempos: corte exacto
+
+
+def test_reading_version_only_moves_short_nearby_fragments():
+    meta = {"title": "T", "author": "A"}
+    chapters = [{"start": 0, "title": "A"}, {"start": 30, "title": "B"}]
+    # Cola de 4 segmentos sin cerrar: demasiado larga para ser "la frase que continúa"
+    long_tail = [{"start": 0.0, "duration": 2.0, "text": "Cerrada."}] + [
+        {"start": 20.0 + i, "duration": 1.0, "text": f"suelto{i}"} for i in range(4)] + [
+        {"start": 30.0, "duration": 2.0, "text": "otro tema."}]
+    _, sin = formatos.build_text_versions(long_tail, meta, VIDEO_ID, "es", chapters)
+    assert sin.index("suelto3") < sin.index("## B")
+    # Cola corta pero a más de 8 s del siguiente capítulo: tampoco se mueve
+    far = [{"start": 0.0, "duration": 2.0, "text": "Cerrada."}, {"start": 15.0, "duration": 2.0, "text": "abierta"},
+           {"start": 30.0, "duration": 2.0, "text": "otro tema."}]
+    _, sin = formatos.build_text_versions(far, meta, VIDEO_ID, "es", chapters)
+    assert sin.index("abierta") < sin.index("## B")
+
+
+def test_reading_version_leaves_unpunctuated_captions_alone():
+    snips = [{"start": float(t), "duration": 3.0, "text": f"palabra{t}"} for t in (0, 5, 17, 20, 25)]
+    chapters = [{"start": 0, "title": "A"}, {"start": 20, "title": "B"}]
+    _, sin = formatos.build_text_versions(snips, {"title": "T", "author": "A"}, VIDEO_ID, "es", chapters)
+    assert sin.index("palabra17") < sin.index("## B")
+
+
+# ------------------------------------------------------------------ nombres y guardado
+
+def test_build_names_patterns():
+    meta = {"title": "Cómo: usar *esto*?", "author": "Canal/X", "upload_date": "2024-02-03"}
+    assert extractor.build_names(meta, VIDEO_ID, "{title}", "[{channel}] {title}_{id}") == (
+        "Cómo usar esto", f"[CanalX] Cómo usar esto_{VIDEO_ID}")
+    assert extractor.build_names(meta, VIDEO_ID, "{date} - {title}", "{id}")[0] == "2024-02-03 - Cómo usar esto"
+    assert extractor.build_names({"title": "Fin...", "author": "A"}, VIDEO_ID, "{title}", "{id}")[0] == "Fin"
+    with pytest.raises(ValueError):
+        extractor.build_names(meta, VIDEO_ID, "{inventado}", "{id}")
+
+
+def test_process_offline_writes_everything(offline_video, tmp_path):
+    res = extractor.process_youtube_video(
+        VIDEO_ID, tmp_path, formats=["md", "srt", "vtt", "json", "capitulos", "descripcion"], clean=True)
+
+    folder = tmp_path / "Curso de prueba"
+    assert res["folder"] == folder
+    assert set(res["files"]) == {"con_tiempos", "sin_tiempos", "md", "srt", "vtt", "json", "descripcion"}
+    assert all(p.parent == folder and p.exists() for p in res["files"].values())
+    assert len(res["chapter_files"]) == 3 and (folder / "capitulos" / "02 - Enlaces.txt").exists()
+    assert res["warnings"] == [] and res["chapters"] == CHAPTERS
+
+    con = res["files"]["con_tiempos"].read_text(encoding="utf-8")
+    sin = res["files"]["sin_tiempos"].read_text(encoding="utf-8")
+    assert "- Fecha de subida: 2024-02-03" in con and "- Duración: 01:00" in con
+    assert "[Music]" not in con and "♪" not in sin and ">>" not in sin          # limpieza activada
+    data = json.loads(res["files"]["json"].read_text(encoding="utf-8"))
+    assert data["snippets"][0]["text"] == "[Music]"                              # el JSON conserva el original
+    assert data["views"] == 1234 and len(data["chapters"]) == 3
+
+
+def test_process_offline_default_keeps_text_and_only_two_txt(offline_video, tmp_path):
+    res = extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    assert set(res["files"]) == {"con_tiempos", "sin_tiempos"}
+    assert "[Music]" in res["files"]["con_tiempos"].read_text(encoding="utf-8")
+    assert res["chapter_files"] == []
+
+
+def test_same_title_different_video_gets_its_own_folder(offline_video, tmp_path):
+    first = extractor.process_youtube_video("AAAAAAAAAAA", tmp_path)
+    again = extractor.process_youtube_video("AAAAAAAAAAA", tmp_path)
+    other = extractor.process_youtube_video("BBBBBBBBBBB", tmp_path)
+    assert again["folder"] == first["folder"]
+    assert other["folder"].name == "Curso de prueba (BBBBBBBBBBB)"
+    assert extractor.already_extracted(tmp_path, "AAAAAAAAAAA") and extractor.already_extracted(tmp_path, "BBBBBBBBBBB")
+    assert not extractor.already_extracted(tmp_path, "CCCCCCCCCCC")
+
+
+def test_process_warns_when_page_unreadable(offline_video, tmp_path, monkeypatch):
+    monkeypatch.setattr(ytpage, "fetch_watch_page", lambda vid: "")
+    res = extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    assert res["chapters"] == [] and res["warnings"] and res["files"]["con_tiempos"].exists()
+
+
+def test_title_falls_back_to_page_when_oembed_fails(offline_video, tmp_path, monkeypatch):
+    monkeypatch.setattr(extractor, "get_video_metadata",
+                        lambda vid: {"title": f"Video_{vid}", "author": "YouTube", "fallback": True})
+    assert extractor.process_youtube_video(VIDEO_ID, tmp_path)["title"] == "Curso de prueba"
+
+
+def test_empty_after_cleaning_is_an_error(offline_video, tmp_path, monkeypatch):
+    monkeypatch.setattr(extractor, "fetch_transcript_data",
+                        lambda *a, **k: ("es", "es", [{"start": 0, "duration": 1, "text": "[Music]"}]))
+    with pytest.raises(RuntimeError, match="limpieza"):
+        extractor.process_youtube_video(VIDEO_ID, tmp_path, clean=True)
+
+
+# ------------------------------------------------------------------ transcripción (con API falsa)
+
+class _Fetched:
+    def __init__(self, texts):
+        self.snippets = [type("S", (), {"start": i * 2.0, "duration": 2.0, "text": t})() for i, t in enumerate(texts)]
+
+
+class _Tr:
+    is_translatable = False
+
+    def __init__(self, code, generated, texts=("hola", "mundo")):
+        self.language_code, self.language, self.is_generated, self._texts = code, code.upper(), generated, texts
+
+    def fetch(self):
+        return _Fetched(self._texts)
+
+
+class _TList(list):
+    def find_transcript(self, langs):
+        for t in self:
+            if t.language_code in langs:
+                return t
+        raise extractor.NoTranscriptFound("x", langs, self)
+
+
+class _Api:
+    def __init__(self, transcripts=(), error=None):
+        self.transcripts, self.error = _TList(transcripts), error
+
+    def list(self, video_id):
+        if self.error:
+            raise self.error
+        return self.transcripts
+
+
+def test_fetch_uses_original_language_by_default(monkeypatch):
+    api = _Api([_Tr("es-419", False), _Tr("en", False), _Tr("en", True)])
+    monkeypatch.setattr(extractor, "_make_api", lambda: api)
+    desc, code, snips = extractor.fetch_transcript_data(VIDEO_ID)
+    assert code == "en" and "[Manual]" in desc and len(snips) == 2
+    assert extractor.fetch_transcript_data(VIDEO_ID, preferred_languages=["es-419"])[1] == "es-419"
+
+
+def test_fetch_maps_errors_to_friendly_messages(monkeypatch):
+    monkeypatch.setattr(extractor, "_make_api", lambda: _Api(error=TranscriptsDisabled(VIDEO_ID)))
+    with pytest.raises(RuntimeError, match="desactivadas"):
+        extractor.fetch_transcript_data(VIDEO_ID)
+    monkeypatch.setattr(extractor, "_make_api", lambda: _Api())
+    with pytest.raises(RuntimeError, match="ninguna transcripción"):
+        extractor.fetch_transcript_data(VIDEO_ID)
+
+
+def test_retries_network_errors_but_not_definitive_ones(monkeypatch):
+    waits = []
+    monkeypatch.setattr(extractor, "_sleep", waits.append)
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise ConnectionError("red caída")
+        return "ok"
+
+    assert extractor._with_retries(flaky, retries=3) == "ok" and calls["n"] == 3 and waits == [1, 2]
+
+    calls["n"] = 0
+
+    def always_down():
+        calls["n"] += 1
+        raise ConnectionError("red caída")
+
+    with pytest.raises(ConnectionError):
+        extractor._with_retries(always_down, retries=2)
+    assert calls["n"] == 3
+
+    calls["n"] = 0
+
+    def disabled():
+        calls["n"] += 1
+        raise TranscriptsDisabled(VIDEO_ID)
+
+    with pytest.raises(TranscriptsDisabled):
+        extractor._with_retries(disabled, retries=3)
+    assert calls["n"] == 1
+
+
+# ------------------------------------------------------------------ configuración y consola
+
+def test_load_config_defaults_and_file(tmp_path):
+    assert extractor.load_config(tmp_path / "no-existe.json") == extractor.DEFAULT_CONFIG | {"formats": ["json"]}
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"_nota": "comentario", "lang": "es en", "formats": ["md", "srt"], "clean": True}),
+                        encoding="utf-8")
+    cfg = extractor.load_config(cfg_file)
+    assert cfg["lang"] == ["es", "en"] and cfg["formats"] == ["md", "srt"] and cfg["clean"] is True
+
+
+def test_example_config_is_valid_and_matches_defaults():
+    example = extractor.CONFIG_PATH.parent / "config.ejemplo.json"
+    assert extractor.load_config(example) == extractor.load_config(example.parent / "no-existe.json")
+
+
+def test_load_config_rejects_bad_values(tmp_path):
+    bad = tmp_path / "c.json"
+    for content, message in (('{"formatos": 1}', "desconocidas"), ('{"formats": ["pdf"]}', "Formato desconocido"),
+                             ("{no es json", "JSON válido")):
+        bad.write_text(content, encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            extractor.load_config(bad)
+
+
+def test_command_line_overrides_config(tmp_path):
+    cfg_file = tmp_path / "c.json"
+    cfg_file.write_text(json.dumps({"formats": ["md"], "clean": True, "retry": 5}), encoding="utf-8")
+    parse = extractor.build_parser().parse_args
+
+    cfg = extractor.resolve_config(parse(["x", "--config", str(cfg_file)]))
+    assert cfg["formats"] == ["md"] and cfg["clean"] is True and cfg["retry"] == 5
+
+    cfg = extractor.resolve_config(parse(["x", "--config", str(cfg_file), "-f", "srt", "vtt", "--keep", "--json",
+                                          "--retry", "1", "--proxy", "http://p:1"]))
+    assert cfg["formats"] == ["srt", "vtt", "json"] and cfg["clean"] is False
+    assert cfg["retry"] == 1 and cfg["proxy"] == "http://p:1"

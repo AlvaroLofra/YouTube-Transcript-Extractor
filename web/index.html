@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extractor de Transcripciones</title>
+<link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body><main>
+  <h1>Extractor de Transcripciones de YouTube</h1>
+  <p class="sub">Pega el enlace de un vídeo y pulsa Transcribir. Idioma original, dividido por capítulos si los tiene.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-new" aria-selected="true">Transcribir</button>
+    <button role="tab" id="tab-lib" aria-selected="false">Biblioteca</button>
+  </div>
+
+  <section id="pane-new">
+    <div class="card">
+      <form id="f" class="row">
+        <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=..." autofocus required aria-label="Enlace del vídeo">
+        <button id="go" type="submit">Transcribir</button>
+      </form>
+      <details class="opts">
+        <summary>Formatos y opciones</summary>
+        <p class="hint">Los dos .txt (con y sin tiempos) se generan siempre. Marca lo que quieras además:</p>
+        <div class="checks" id="checks"></div>
+        <div class="checks"><label><input type="checkbox" id="clean"> Limpiar <code>[Music]</code>, ♪ y <code>&gt;&gt;</code> del texto</label></div>
+        <p class="hint">Si no limpias, el texto queda exactamente como lo publica YouTube.</p>
+      </details>
+      <div id="status"></div>
+    </div>
+
+    <div class="card" id="res" hidden>
+      <dl>
+        <dt>Título</dt><dd id="r-title"></dd>
+        <dt>Canal</dt><dd id="r-author"></dd>
+        <dt>Idioma</dt><dd id="r-lang"></dd>
+        <dt>Subido</dt><dd id="r-date"></dd>
+        <dt>Duración</dt><dd id="r-dur"></dd>
+        <dt>Capítulos</dt><dd id="r-chn"></dd>
+      </dl>
+      <div id="r-warn"></div>
+      <ol class="chap" id="r-chapters"></ol>
+      <h2>Archivos</h2>
+      <div class="row" id="r-files"></div>
+      <div class="row" style="margin-top:8px">
+        <a class="btn" id="r-read">Leer</a>
+        <button class="sec" id="copy" type="button">Copiar texto</button>
+        <button class="sec" id="folder" type="button">Abrir carpeta</button>
+      </div>
+      <details class="opts" id="r-chfiles-box" hidden><summary id="r-chfiles-sum"></summary><div class="row" id="r-chfiles" style="margin-top:8px"></div></details>
+      <h2>Vista previa (sin tiempos)</h2>
+      <pre id="preview"></pre>
+    </div>
+  </section>
+
+  <section id="pane-lib" hidden>
+    <div class="card"><input type="search" id="q" placeholder="Buscar por título, canal o dentro del texto…" aria-label="Buscar"></div>
+    <div id="lib"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LABELS = { con_tiempos:'Con tiempos', sin_tiempos:'Sin tiempos', md:'Markdown', srt:'SRT', vtt:'VTT', json:'Datos JSON', descripcion:'Descripción' };
+const OPTIONS = { md:'Markdown (.md) con enlaces de tiempo', srt:'Subtítulos SRT', vtt:'Subtítulos VTT', json:'Datos JSON',
+                  capitulos:'Un archivo por capítulo', descripcion:'Descripción del vídeo' };
+let folder = '';
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  e.append(...kids);
+  return e;
+}
+const fileUrl = (f, name, sub) => '/file?folder=' + encodeURIComponent(f) + '&name=' + encodeURIComponent(name) + (sub ? '&sub=' + sub : '');
+const fileLink = (f, name, label, sub) => el('a', { className:'btn', href:fileUrl(f, name, sub), target:'_blank', textContent:label });
+const post = (url, data) => fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) });
+
+// ---- pestañas
+function show(tab) {
+  $('pane-new').hidden = tab !== 'new'; $('pane-lib').hidden = tab !== 'lib';
+  $('tab-new').setAttribute('aria-selected', tab === 'new'); $('tab-lib').setAttribute('aria-selected', tab === 'lib');
+  if (tab === 'lib') loadLibrary();
+}
+$('tab-new').onclick = () => show('new'); $('tab-lib').onclick = () => show('lib');
+
+// ---- opciones (valores por defecto de config.json)
+fetch('/api/config').then(r => r.json()).then(cfg => {
+  if (cfg.error) { $('status').className = 'err'; $('status').textContent = cfg.error; return; }
+  for (const key of Object.keys(OPTIONS)) {
+    const cb = el('input', { type:'checkbox', value:key, checked:cfg.formats.includes(key) });
+    $('checks').append(el('label', null, cb, ' ' + OPTIONS[key]));
+  }
+  $('clean').checked = cfg.clean;
+});
+
+// ---- transcribir
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const go = $('go'), st = $('status');
+  go.disabled = true; st.className = ''; st.textContent = 'Extrayendo… puede tardar unos segundos'; $('res').hidden = true;
+  try {
+    const formats = [...$('checks').querySelectorAll('input:checked')].map(c => c.value);
+    const r = await post('/api/extract', { url:$('url').value, formats, clean:$('clean').checked });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error desconocido');
+    folder = d.folder;
+    $('r-title').replaceChildren(el('a', { href:d.video_url, target:'_blank', textContent:d.title }));
+    $('r-author').textContent = d.author; $('r-lang').textContent = d.lang_desc;
+    $('r-date').textContent = d.upload_date || '—'; $('r-dur').textContent = d.duration || '—';
+    $('r-chn').textContent = d.chapters.length ? d.chapters.length : 'ninguno (texto sin dividir)';
+    $('r-warn').replaceChildren(...d.warnings.map(w => el('div', { className:'warn', textContent:w })));
+    $('r-chapters').replaceChildren(...d.chapters.map(c => el('li', null,
+      el('a', { href:c.url, target:'_blank', textContent:c.time, title:'Abrir el vídeo en este punto' }), c.title)));
+    $('r-files').replaceChildren(...Object.entries(d.files).map(([k, name]) => fileLink(d.folder, name, LABELS[k] || k)));
+    $('r-read').href = '/lector?folder=' + encodeURIComponent(d.folder);
+    $('r-chfiles-box').hidden = !d.chapter_files.length;
+    $('r-chfiles-sum').textContent = `Archivos por capítulo (${d.chapter_files.length})`;
+    $('r-chfiles').replaceChildren(...d.chapter_files.map(n => fileLink(d.folder, n, n.replace(/\.txt$/, ''), 'capitulos')));
+    $('preview').textContent = d.preview;
+    $('copy').dataset.href = fileUrl(d.folder, d.files.sin_tiempos);
+    $('res').hidden = false; st.textContent = '¡Listo! Guardado en transcripciones/' + d.folder;
+  } catch (err) { st.className = 'err'; st.textContent = err.message; }
+  go.disabled = false;
+});
+$('folder').onclick = () => post('/api/open-folder', { folder });
+$('copy').onclick = async () => {
+  try {
+    const text = await (await fetch($('copy').dataset.href)).text();
+    await navigator.clipboard.writeText(text);
+    $('copy').textContent = '¡Copiado!';
+  } catch { $('copy').textContent = 'No se pudo copiar'; }
+  setTimeout(() => $('copy').textContent = 'Copiar texto', 1800);
+};
+
+// ---- biblioteca
+let timer;
+$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadLibrary, 250); });
+async function loadLibrary() {
+  const q = $('q').value.trim();
+  const d = await (await fetch('/api/library?q=' + encodeURIComponent(q))).json();
+  const box = $('lib');
+  if (!d.items.length) { box.replaceChildren(el('p', { className:'hint', textContent: q ? 'Sin resultados.' : 'Aún no hay transcripciones.' })); return; }
+  box.replaceChildren(...d.items.map(it => {
+    const meta = [it.channel, it.date, it.duration, it.chapters ? it.chapters + ' capítulos' : '', it.lang].filter(Boolean).join(' · ');
+    const read = el('a', { className:'btn', textContent:'Leer', href:'/lector?folder=' + encodeURIComponent(it.folder) + (q ? '&q=' + encodeURIComponent(q) : '') });
+    const links = Object.entries(it.files).map(([k, n]) => fileLink(it.folder, n, LABELS[k] || k));
+    const open = el('button', { className:'sec', type:'button', textContent:'Abrir carpeta', onclick:() => post('/api/open-folder', { folder:it.folder }) });
+    return el('div', { className:'card item' }, el('h3', { textContent:it.title }), el('div', { className:'meta', textContent:meta }),
+      ...(it.hits || []).map(h => el('div', { className:'hit', textContent:h })),
+      el('div', { className:'row', style:'margin-top:8px' }, read, ...links, open));
+  }));
+}
+</script></body></html>

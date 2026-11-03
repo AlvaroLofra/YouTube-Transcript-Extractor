@@ -1,0 +1,21 @@
+# Instrucciones y secretos locales
+CLAUDE.local.md
+.env
+.env.*
+!.env.example
+
+# Puede contener un proxy con usuario y clave
+config.json
+
+# Entorno y cachés de Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Compilación y empaquetado (PyInstaller)
+build/
+dist/
+*.spec
+
+# Datos generados
+transcripciones/

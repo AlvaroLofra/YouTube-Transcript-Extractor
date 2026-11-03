@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""
+Lectura de la página pública de YouTube (sin API key): capítulos, metadatos, oEmbed y proxy.
+Nunca lanza excepciones por fallos de red o de formato: devuelve vacío y avisos.
+"""
+
+import json
+import re
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+WATCH_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cookie": "CONSENT=YES+1; SOCS=CAI",  # evita la pantalla de consentimiento europea
+}
+
+_proxy_url: Optional[str] = None
+
+
+def set_proxy(url: Optional[str]) -> None:
+    """Proxy HTTP/HTTPS para todas las peticiones propias (None o '' lo desactiva)."""
+    global _proxy_url
+    _proxy_url = url or None
+
+
+def get_proxy() -> Optional[str]:
+    return _proxy_url
+
+
+def open_url(req: urllib.request.Request, timeout: float = 20):
+    if _proxy_url:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": _proxy_url, "https": _proxy_url}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+# Línea de descripción tipo "#3  00:15:15 images" o "00:01:56 VSCode download"
+_DESC_CHAPTER_RE = re.compile(r"^\W*(?:#?\d+[.)]?\s+)?\(?((?:\d{1,2}:)?\d{1,2}:\d{2})\)?[\s\-–—:]+(.+?)\s*$")
+
+
+def timecode_to_seconds(code: str) -> int:
+    seconds = 0
+    for part in code.split(":"):
+        seconds = seconds * 60 + int(part)
+    return seconds
+
+
+def parse_description_chapters(description: str) -> List[Dict[str, Any]]:
+    """
+    Extrae capítulos de las marcas de tiempo de la descripción (mismas reglas que YouTube:
+    al menos 3, la primera en 0:00 y en orden creciente).
+    """
+    found = []
+    for line in description.splitlines():
+        m = _DESC_CHAPTER_RE.match(line)
+        if m:
+            found.append({"start": timecode_to_seconds(m.group(1)), "title": m.group(2).strip()})
+    if len(found) < 3 or found[0]["start"] != 0:
+        return []
+    if any(b["start"] <= a["start"] for a, b in zip(found, found[1:])):
+        return []
+    return found
+
+
+def fetch_watch_page(video_id: str) -> str:
+    """HTML de la página del vídeo, o '' si no se pudo descargar."""
+    req = urllib.request.Request(f"https://www.youtube.com/watch?v={video_id}", headers=WATCH_HEADERS)
+    try:
+        with open_url(req, timeout=20) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
+def _json_after(html: str, marker: str) -> Optional[Any]:
+    """Primer objeto JSON válido que aparece justo después de `marker`."""
+    decoder = json.JSONDecoder()
+    pos = html.find(marker)
+    while pos >= 0:
+        start = pos + len(marker)
+        if html[start:start + 1] == "{":
+            try:
+                return decoder.raw_decode(html, start)[0]
+            except ValueError:
+                pass
+        pos = html.find(marker, start)
+    return None
+
+
+def _find_chapter_renderers(node: Any):
+    if isinstance(node, dict):
+        if "chapterRenderer" in node:
+            yield node["chapterRenderer"]
+        for v in node.values():
+            yield from _find_chapter_renderers(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _find_chapter_renderers(v)
+
+
+def analyze_watch_page(html: str) -> Dict[str, Any]:
+    """
+    Extrae de la página: capítulos (oficiales o de la descripción), fecha de subida, duración,
+    vistas, descripción y título/canal. `warnings` explica lo que no se pudo leer.
+    """
+    info: Dict[str, Any] = {
+        "chapters": [], "upload_date": None, "duration_seconds": None, "views": None,
+        "description": "", "title": None, "author": None, "warnings": [],
+    }
+    if not html:
+        info["warnings"].append(
+            "No se pudo leer la página del vídeo (sin conexión o bloqueo de YouTube): "
+            "se guarda sin capítulos ni metadatos extra."
+        )
+        return info
+
+    data = _json_after(html, "var ytInitialData = ")
+    player = _json_after(html, "ytInitialPlayerResponse = ")
+    if data is None and player is None:
+        info["warnings"].append(
+            "YouTube parece haber cambiado el formato de su página: no se pudieron leer capítulos "
+            "ni metadatos. Hay que actualizar ytpage.py."
+        )
+        return info
+
+    if isinstance(player, dict):
+        details = player.get("videoDetails", {})
+        info["title"] = details.get("title")
+        info["author"] = details.get("author")
+        info["description"] = details.get("shortDescription", "") or ""
+        if str(details.get("lengthSeconds", "")).isdigit():
+            info["duration_seconds"] = int(details["lengthSeconds"])
+        if str(details.get("viewCount", "")).isdigit():
+            info["views"] = int(details["viewCount"])
+        micro = player.get("microformat", {}).get("playerMicroformatRenderer", {})
+        date = micro.get("publishDate") or micro.get("uploadDate")
+        if date:
+            info["upload_date"] = str(date)[:10]
+
+    if data is not None:
+        for c in _find_chapter_renderers(data):
+            title = c.get("title", {}).get("simpleText", "").strip()
+            if title and "timeRangeStartMillis" in c:
+                info["chapters"].append({"start": int(c["timeRangeStartMillis"]) // 1000, "title": title})
+
+    if not info["chapters"]:
+        description = info["description"]
+        if not description:
+            m = re.search(r'"shortDescription":"((?:[^"\\]|\\.)*)"', html)
+            if m:
+                try:
+                    description = json.loads('"' + m.group(1) + '"')
+                except ValueError:
+                    description = ""
+            info["description"] = description
+        info["chapters"] = parse_description_chapters(description)
+    return info
+
+
+def get_video_chapters(video_id: str) -> List[Dict[str, Any]]:
+    """Capítulos del vídeo como [{"start": segundos, "title": str}, ...]; [] si no hay."""
+    return analyze_watch_page(fetch_watch_page(video_id))["chapters"]
+
+
+def get_video_metadata(video_id: str) -> Dict[str, Any]:
+    """Título y canal vía oEmbed público. `fallback` es True si no respondió."""
+    oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    req = urllib.request.Request(oembed_url, headers={"User-Agent": WATCH_HEADERS["User-Agent"]})
+    try:
+        with open_url(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return {
+                "title": data.get("title", f"Video_{video_id}"),
+                "author": data.get("author_name", "Canal_Desconocido"),
+                "fallback": False,
+            }
+    except Exception:
+        return {"title": f"Video_{video_id}", "author": "YouTube", "fallback": True}

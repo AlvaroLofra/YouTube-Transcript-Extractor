@@ -1,0 +1,29 @@
+{
+  "_ayuda": "Copia este archivo como config.json para usarlo. Las claves que empiezan por _ son comentarios. Lo que pongas en la consola manda sobre este archivo.",
+
+  "lang": null,
+  "_lang": "null = idioma original del vídeo (recomendado). Ejemplo para forzar: \"es en\"",
+
+  "translate": null,
+  "_translate": "Código de idioma al que traducir (solo consola; la interfaz nunca traduce)",
+
+  "formats": ["json"],
+  "_formats": "Extras además de los dos .txt: md, srt, vtt, json, capitulos, descripcion",
+
+  "clean": false,
+  "_clean": "true = quitar [Music], ♪ y >> del texto. false = tal cual lo publica YouTube",
+
+  "folder_pattern": "{title}",
+  "filename_pattern": "[{channel}] {title}_{id}",
+  "_patrones": "Se pueden usar {title}, {channel}, {date} (fecha de subida) y {id}",
+
+  "retry": 3,
+  "delay": 0,
+  "_retry_delay": "Reintentos ante fallos de red y segundos de espera entre vídeos en modo lote (--batch)",
+
+  "proxy": null,
+  "_proxy": "Solo si YouTube bloquea tu IP: \"http://usuario:clave@host:puerto\" (HTTP/HTTPS, no SOCKS)",
+
+  "output_dir": null,
+  "_output_dir": "null = carpeta transcripciones/ junto al programa"
+}
