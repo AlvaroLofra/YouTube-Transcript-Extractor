@@ -47,6 +47,7 @@ STATIC = {  # ruta → (archivo en web/, tipo)
     "/lector": ("lector.html", "text/html; charset=utf-8"),
     "/static/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
     "/static/comun.js": ("comun.js", "text/javascript; charset=utf-8"),
+    "/favicon.ico": ("icono.ico", "image/x-icon"),
 }
 
 
@@ -485,7 +486,8 @@ def _remove_port_file(port: int) -> None:
         pass
 
 
-def main():
+def main(argv: Optional[List[str]] = None):
+    argv = sys.argv[1:] if argv is None else argv
     port = int(os.environ.get("EXTRACTOR_PORT", DEFAULT_PORT))
     try:
         server = ThreadingHTTPServer((HOST, port), Handler)
@@ -495,13 +497,13 @@ def main():
     url = f"http://{HOST}:{port}/"
     _write_port_file(port)
     print(f"Interfaz lista en {url}", flush=True)
-    if "--auto-close" in sys.argv:
+    if "--auto-close" in argv:
         limit = float(os.environ.get("EXTRACTOR_IDLE_SECONDS", DEFAULT_IDLE_SECONDS))
         watchdog(server, limit, every=min(5.0, max(limit / 5, 0.5)))
         print(f"Se cerrará sola tras {int(limit)} s sin ninguna página abierta.", flush=True)
     else:
         print("Deja esta ventana abierta mientras la uses. Ctrl+C para cerrar.", flush=True)
-    if "--no-browser" not in sys.argv:
+    if "--no-browser" not in argv:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()

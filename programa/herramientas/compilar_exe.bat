@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 > nul
-title Compilar Extractor en .exe (PyInstaller)
-rem Genera programa\dist\Extractor.exe (consola) e Interfaz.exe (web local). Opcional: el uso normal no lo necesita.
+title Compilar Transcriptor.exe (PyInstaller)
+rem Genera programa\dist\Transcriptor\Transcriptor.exe y el .zip portable para publicar. Opcional: el uso normal no lo necesita.
 cd /d "%~dp0.."
 
 python --version > nul 2>&1

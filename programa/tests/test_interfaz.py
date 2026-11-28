@@ -1,5 +1,6 @@
 """Pruebas de la interfaz web local contra un servidor real en un puerto libre (sin internet)."""
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -355,3 +356,34 @@ def test_reader_links_duplicate_chapter_titles_to_their_own_time(server, monkeyp
     doc = jcall(server, "/api/doc?folder=" + urllib.parse.quote(d["folder"]))[1]
     expected = [("Demo", "00:00"), ("Pausa", "00:20"), ("Demo", "00:40")]
     assert [(s["title"], s["time"]) for s in doc["sections"]] == expected
+
+
+def test_favicon_is_served(server):
+    status, data, ctype = call(server, "/favicon.ico")
+    assert status == 200 and ctype == "image/x-icon" and data[:4] == b"\x00\x00\x01\x00"
+
+
+def test_exe_mode_runs_the_interface_in_process(tmp_path, monkeypatch):
+    """En el .exe no hay consola: la interfaz corre en el mismo proceso y la salida va a registro.log."""
+    seen = {}
+
+    def fake_main(argv):
+        seen["argv"] = argv
+        seen["port"] = os.environ["EXTRACTOR_PORT"]
+        print("Interfaz lista")
+
+    monkeypatch.setattr(interfaz, "main", fake_main)
+    monkeypatch.setattr(lanzador, "LOG_FILE", tmp_path / "registro.log")
+    monkeypatch.setattr(lanzador, "free_port", lambda: 54321)
+    monkeypatch.delenv("EXTRACTOR_PORT", raising=False)
+    assert lanzador.run_in_process(open_browser=False) == 0
+    assert seen == {"argv": ["--auto-close", "--no-browser"], "port": "54321"}
+    assert "Interfaz lista" in (tmp_path / "registro.log").read_text(encoding="utf-8")
+
+    def broken(argv):
+        raise OSError("puerto ocupado")
+    monkeypatch.setattr(interfaz, "main", broken)
+    monkeypatch.setattr(lanzador, "error_box", lambda msg: seen.setdefault("box", msg))
+    assert lanzador.run_in_process() == 1
+    assert "registro.log" in seen["box"]
+    assert "puerto ocupado" in (tmp_path / "registro.log").read_text(encoding="utf-8")
