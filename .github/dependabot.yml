@@ -1,0 +1,12 @@
+# Avisa (con una PR) cuando salen versiones nuevas de las dependencias. Importante para
+# youtube-transcript-api, que se actualiza cuando YouTube cambia su web.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /programa
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

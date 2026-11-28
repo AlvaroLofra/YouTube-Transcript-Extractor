@@ -23,7 +23,7 @@ Cuando termines, pulsa **Cerrar programa** o cierra la pestaña: se apaga solo a
 
 ## Usarlo con Python (desde el código)
 
-1. Ten [Python](https://www.python.org/) 3.10 o posterior (marca «Add Python to PATH» al instalarlo).
+1. Ten [Python](https://www.python.org/) 3.11 o posterior (marca «Add Python to PATH» al instalarlo).
 2. Descarga el código y haz doble clic en **`Transcribir video de YouTube.bat`**. La primera vez instala solo lo que falte.
 
 También tiene modo consola (`python programa/extractor.py "<enlace>"`), con lotes y más opciones.

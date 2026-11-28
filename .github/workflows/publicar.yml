@@ -1,0 +1,58 @@
+# Al subir una etiqueta vX.Y.Z: comprueba, compila Transcriptor.exe, lo prueba y lo publica en Releases.
+name: Publicar versión
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Instalar dependencias
+        run: python -m pip install -r programa/requirements-dev.txt
+      - name: La etiqueta coincide con version.py
+        shell: pwsh
+        run: |
+          $v = python -c "import sys; sys.path.insert(0, 'programa'); from version import __version__; print(__version__)"
+          if ("v$v" -ne $env:TAG) { throw "La etiqueta $env:TAG no coincide con programa/version.py ($v)" }
+      - name: Estilo y tests
+        run: |
+          python -m ruff check programa
+          python -m pytest programa -q -m "not live"
+      - name: Compilar Transcriptor.exe y el .zip
+        run: python programa/herramientas/build_exe.py
+      - name: Prueba de humo del .exe (arranca, responde y se cierra)
+        shell: pwsh
+        run: |
+          $dir = "programa/dist/Transcriptor"
+          Start-Process "$dir/Transcriptor.exe" -ArgumentList "--no-browser"
+          $port = $null
+          for ($i = 0; $i -lt 60 -and -not $port; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+              $p = (Get-Content "$dir/.puerto" -Raw | ConvertFrom-Json).port
+              $r = Invoke-RestMethod -Uri "http://127.0.0.1:$p/api/ping" -NoProxy
+              if ($r.app -eq "extractor-transcripciones") { $port = $p }
+            } catch {}
+          }
+          if (-not $port) { Get-Content "$dir/registro.log"; throw "Transcriptor.exe no respondió" }
+          Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/shutdown" -ContentType "application/json" -Body "{}" -NoProxy
+      - name: Publicar en Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem programa/dist/*.zip, programa/dist/*.sha256).FullName
+          $notes = "Descarga el .zip, descomprímelo y abre Transcriptor/Transcriptor.exe. " +
+                   "Cambios en documentacion/CHANGELOG.md. Huella SHA-256 en el archivo .sha256."
+          gh release create $env:TAG @files --title $env:TAG --notes $notes
