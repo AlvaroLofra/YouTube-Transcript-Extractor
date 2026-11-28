@@ -5,6 +5,8 @@ Genera en programa/dist/ (ignorado por Git):
   - Transcriptor/                         carpeta con Transcriptor.exe y sus archivos (_internal/)
   - Transcriptor-v<versión>-windows.zip   lo que se publica: la carpeta + LEEME, licencia y config de ejemplo
   - Transcriptor-v<versión>-windows.zip.sha256   huella para comprobar que la descarga no se ha alterado
+  - Transcriptor-windows.zip (+ .sha256)  la misma copia con nombre fijo: así el enlace
+    .../releases/latest/download/Transcriptor-windows.zip siempre descarga la última versión
 
 Transcriptor.exe no abre ventana de consola, lleva el icono y la versión (Propiedades → Detalles),
 y guarda transcripciones/, config.json y registro.log junto a sí mismo.
@@ -114,8 +116,11 @@ def package(app_dir: Path) -> Path:
         for f in sorted(app_dir.rglob("*")):
             if f.is_file() and f.name not in ("registro.log", ".puerto", "config.json"):
                 z.write(f, Path(NAME) / f.relative_to(app_dir))
+    fixed = DIST / f"{NAME}-windows.zip"         # nombre fijo para el enlace permanente de descarga
+    shutil.copyfile(zip_path, fixed)
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-    (zip_path.parent / (zip_path.name + ".sha256")).write_text(f"{digest}  {zip_path.name}\n", encoding="utf-8")
+    for path in (zip_path, fixed):
+        (path.parent / (path.name + ".sha256")).write_text(f"{digest}  {path.name}\n", encoding="utf-8")
     return zip_path
 
 

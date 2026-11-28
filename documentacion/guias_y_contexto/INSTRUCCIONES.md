@@ -2,7 +2,7 @@
 
 ## Dos formas de abrirlo
 
-- **Sin Python (recomendado para la mayoría):** descarga `Transcriptor-vX.Y.Z-windows.zip` de la página Releases del repositorio, descomprímelo y abre `Transcriptor/Transcriptor.exe`. Las transcripciones se guardan en `transcripciones/`, junto al `.exe`. La primera vez Windows puede avisar «Windows protegió su PC»: pulsa «Más información → Ejecutar de todas formas».
+- **Sin Python (recomendado para la mayoría):** descarga [`Transcriptor-windows.zip`](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest/download/Transcriptor-windows.zip) (enlace fijo a la última versión; todas las versiones están en [Releases](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest)), descomprímelo y abre `Transcriptor/Transcriptor.exe`. Las transcripciones se guardan en `transcripciones/`, junto al `.exe`. La primera vez Windows puede avisar «Windows protegió su PC»: pulsa «Más información → Ejecutar de todas formas».
 - **Con Python:** doble clic en `Transcribir video de YouTube.bat`, en la carpeta principal del proyecto.
 
 Las dos abren la misma página en el navegador.
@@ -128,7 +128,7 @@ Lo que escribas en la consola manda sobre el archivo. La página también lo lee
 
 `programa/herramientas/compilar_exe.bat` (o `python programa/herramientas/build_exe.py`) genera en `programa/dist/`:
 - `Transcriptor/Transcriptor.exe`, la versión portable, sin ventana de consola;
-- `Transcriptor-vX.Y.Z-windows.zip` y su `.sha256`, listos para publicar.
+- `Transcriptor-vX.Y.Z-windows.zip` y una copia con nombre fijo, `Transcriptor-windows.zip`, cada uno con su `.sha256`, listos para publicar. El nombre fijo hace que el enlace `…/releases/latest/download/Transcriptor-windows.zip` descargue siempre la última versión.
 
 El `.exe` guarda `transcripciones/`, `config.json` y `registro.log` junto a sí mismo. Hay que volver a compilarlo después de cada cambio del código. Al publicar una etiqueta `vX.Y.Z` en GitHub, se compila y publica solo (`.github/workflows/publicar.yml`).
 

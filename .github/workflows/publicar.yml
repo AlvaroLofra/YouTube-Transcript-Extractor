@@ -53,6 +53,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = (Get-ChildItem programa/dist/*.zip, programa/dist/*.sha256).FullName
-          $notes = "Descarga el .zip, descomprímelo y abre Transcriptor/Transcriptor.exe. " +
+          $notes = "Descarga Transcriptor-windows.zip, descomprímelo y abre Transcriptor/Transcriptor.exe. " +
                    "Cambios en documentacion/CHANGELOG.md. Huella SHA-256 en el archivo .sha256."
           gh release create $env:TAG @files --title $env:TAG --notes $notes

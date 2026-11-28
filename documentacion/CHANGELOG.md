@@ -10,7 +10,7 @@ Las entradas anteriores a la 1.0.0 se reconstruyeron el 2026-11-03 a partir de `
 Primera versión publicable.
 
 ### Añadido
-- **`Transcriptor.exe` portable** para Windows, sin necesidad de Python: sin ventana de consola, con icono propio y versión en Propiedades. Se publica como `.zip` con su huella SHA-256.
+- **`Transcriptor.exe` portable** para Windows, sin necesidad de Python: sin ventana de consola, con icono propio y versión en Propiedades. Se publica como `.zip` con su huella SHA-256, con un enlace fijo de descarga a la última versión en el README.
 - Número de versión visible: pie de la página, `--version` en la consola y `/api/ping`.
 - Licencia MIT, aviso legal (no afiliado a YouTube ni a Google) y créditos de terceros (`documentacion/CREDITOS.md`).
 - Pruebas automáticas en GitHub (ruff, tests y pip-audit), publicación automática del `.exe` al crear una versión, y Dependabot.
