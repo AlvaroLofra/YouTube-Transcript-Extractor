@@ -1,9 +1,16 @@
-# Cómo usar el Extractor de Transcripciones de YouTube
+# Cómo usar el Transcriptor de vídeos (para YouTube)
 
-## Lo normal: doble clic y pegar el enlace
+## Dos formas de abrirlo
 
-1. **Doble clic en `Transcribir video de YouTube.bat`** (en la carpeta principal del proyecto).
-   - Una ventana negra aparece un par de segundos y se cierra sola.
+- **Sin Python (recomendado para la mayoría):** descarga `Transcriptor-vX.Y.Z-windows.zip` de la página Releases del repositorio, descomprímelo y abre `Transcriptor/Transcriptor.exe`. Las transcripciones se guardan en `transcripciones/`, junto al `.exe`. La primera vez Windows puede avisar «Windows protegió su PC»: pulsa «Más información → Ejecutar de todas formas».
+- **Con Python:** doble clic en `Transcribir video de YouTube.bat`, en la carpeta principal del proyecto.
+
+Las dos abren la misma página en el navegador.
+
+## Paso a paso
+
+1. **Abre el programa:** `Transcriptor.exe`, o doble clic en `Transcribir video de YouTube.bat`.
+   - Con el `.bat`, una ventana negra aparece un par de segundos y se cierra sola.
    - Se abre tu navegador con la página del extractor.
    - La primera vez instala solo lo que falte.
 2. **Pega el enlace del vídeo**: con Ctrl+V o con el botón **Pegar**. La vista previa se carga sola y muestra:
@@ -11,7 +18,7 @@
    - una barra con sus capítulos: cada tramo lleva el vídeo a ese capítulo;
    - título, canal, duración, fecha, vistas y número de capítulos;
    - **en qué idioma se va a transcribir** (siempre el original);
-   - si **ya lo habías transcrito**, un aviso con «Leer» y «Abrir carpeta».
+   - si **ya lo habías transcrito**, un aviso con «Leer» y «Abrir carpeta». Transcribirlo otra vez en la misma carpeta de destino **sustituye** sus archivos anteriores (los que tú hayas añadido a esa carpeta no se tocan); en otra carpeta, crea una copia.
 
    Si el vídeo no tiene subtítulos, lo dice y no deja transcribir.
 3. **Elige qué guardar.**
@@ -25,9 +32,9 @@
    - **Abrir carpeta**;
    - abrir cada archivo.
 
-**Para terminar**, pulsa **Cerrar programa** arriba a la derecha. Si solo cierras la pestaña, el programa se apaga solo a los 15 minutos. Si vuelves a abrir el `.bat` mientras sigue encendido, reutiliza el que ya está abierto.
+**Para terminar**, pulsa **Cerrar programa** arriba a la derecha. Si solo cierras la pestaña, el programa se apaga solo a los 15 minutos. Si vuelves a abrirlo mientras sigue encendido, reutiliza el que ya está abierto.
 
-> Requisito único: tener Python instalado (https://www.python.org/, marcando «Add Python to PATH»).
+> Con el `.bat`, el único requisito es tener Python 3.11 o posterior (https://www.python.org/, marcando «Add Python to PATH»). El `.exe` no necesita nada.
 
 Se procesa **un vídeo cada vez**. Para varios seguidos, usa el modo lote por consola (más abajo).
 
@@ -117,21 +124,23 @@ Para no repetir opciones:
 
 Lo que escribas en la consola manda sobre el archivo. La página también lo lee: marca esas casillas por defecto y usa esa carpeta como «la de siempre».
 
-## Programa compilado (.exe, opcional)
+## Compilar el `.exe` tú mismo (opcional)
 
-`programa/herramientas/compilar_exe.bat` genera en `programa/dist/` dos programas que no necesitan Python:
-- `Extractor.exe`, de consola.
-- `Interfaz.exe`, la página.
+`programa/herramientas/compilar_exe.bat` (o `python programa/herramientas/build_exe.py`) genera en `programa/dist/`:
+- `Transcriptor/Transcriptor.exe`, la versión portable, sin ventana de consola;
+- `Transcriptor-vX.Y.Z-windows.zip` y su `.sha256`, listos para publicar.
 
-Guardan `transcripciones/` y `config.json` junto al `.exe`. Hay que volver a compilarlos después de cada cambio del código. El uso normal no los necesita.
+El `.exe` guarda `transcripciones/`, `config.json` y `registro.log` junto a sí mismo. Hay que volver a compilarlo después de cada cambio del código. Al publicar una etiqueta `vX.Y.Z` en GitHub, se compila y publica solo (`.github/workflows/publicar.yml`).
 
 ## Si algo falla
 
 | Mensaje / síntoma | Causa y solución |
 | :--- | :--- |
-| Al abrir el `.bat` sale `[ERROR] El extractor no ha podido arrancar` | La ventana muestra el final de `programa/registro.log` con el motivo. Si no lo entiendes, pásale ese archivo a quien te ayude. |
+| Al abrir el `.bat` sale `[ERROR] El programa no ha podido arrancar` | La ventana muestra el final de `programa/registro.log` con el motivo. Si no lo entiendes, pásale ese archivo a quien te ayude. |
+| «Windows protegió su PC» al abrir `Transcriptor.exe` | El programa no tiene firma digital de pago. Pulsa «Más información → Ejecutar de todas formas». Si dudas, compara la huella SHA-256 del `.zip` con la publicada. |
+| Ventana «El programa no ha podido arrancar» (`.exe`) | El motivo está en `registro.log`, junto a `Transcriptor.exe`. |
 | `No se ha encontrado Python` | Instálalo desde python.org (marca «Add Python to PATH») y vuelve a abrir el `.bat`. |
-| Aviso «El programa está cerrado» en la página | Se cerró (botón o 15 min sin páginas abiertas). Vuelve a abrir el `.bat`. |
+| Aviso «El programa está cerrado» en la página | Se cerró (botón o 15 min sin páginas abiertas). Vuelve a abrir el programa. |
 | «Esto no parece un enlace de YouTube» | El enlace no es de YouTube o está cortado. Copia la dirección completa. |
 | La vista previa dice que el vídeo no se puede transcribir | No tiene subtítulos, el autor los desactivó o el vídeo es privado o tiene restricción de edad. No hay nada que extraer. |
 | El vídeo incrustado dice que no se puede reproducir aquí | El autor no permite verlo fuera de YouTube. Se puede transcribir igual; ábrelo con el enlace del título. |
@@ -143,7 +152,7 @@ Guardan `transcripciones/` y `config.json` junto al `.exe`. Hay que volver a com
 | `config.json no es un JSON válido` / `Opciones desconocidas` | Revisa comas y nombres de opciones con `programa/config.ejemplo.json` al lado. |
 | El navegador no se abre solo | Abre a mano http://127.0.0.1:8765/ |
 
-La página solo es accesible desde tu propio equipo (127.0.0.1): no se publica en la red, y otras webs no pueden usarla.
+La página solo es accesible desde tu propio equipo (127.0.0.1): no se publica en la red, y otras webs abiertas en el navegador no pueden usarla (se comprueban `Host`, el tipo de contenido y el origen).
 
 ## Qué NO hace (a propósito)
 

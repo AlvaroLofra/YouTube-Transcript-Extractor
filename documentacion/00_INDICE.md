@@ -1,4 +1,4 @@
-# Índice de la documentación — Extractor de Transcripciones de YouTube
+# Índice de la documentación — Transcriptor de vídeos (para YouTube)
 
 Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 
@@ -16,7 +16,7 @@ Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 |---|---|---|
 | `estado_del_proyecto/` | Estado (se sobrescribe), decisiones (solo se añade) y bitácoras | Sí, en cada sesión de trabajo medio o grande |
 | `guias_y_contexto/` | Guía de uso y plan de mejoras | Cuando cambie algo estable |
-| `notas_tecnicas/` | Mapa de código | Al cambiar módulos |
+| `notas_tecnicas/` | Mapa de código y modelo de amenazas | Al cambiar módulos o la seguridad |
 | `_archivo/` | Versiones anteriores, solo como referencia | No |
 
 ## Todos los documentos
@@ -24,9 +24,13 @@ Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 | Documento | Contenido |
 |---|---|
 | [`../README.md`](../README.md) | Presentación del programa |
-| [`CHANGELOG.md`](CHANGELOG.md) | Cambios visibles |
+| [`CHANGELOG.md`](CHANGELOG.md) | Cambios visibles, por versión |
+| [`../LICENSE`](../LICENSE) | Licencia MIT |
+| [`CREDITOS.md`](CREDITOS.md) | Librerías, herramientas y recursos de terceros, con su licencia |
+| [`notas_tecnicas/modelo_amenazas.md`](notas_tecnicas/modelo_amenazas.md) | Modelo de amenazas STRIDE del servidor local |
 | [`guias_y_contexto/INSTRUCCIONES.md`](guias_y_contexto/INSTRUCCIONES.md) | Guía de uso completa y solución de problemas |
 | [`guias_y_contexto/PLAN_DE_MEJORAS.md`](guias_y_contexto/PLAN_DE_MEJORAS.md) | Comparativa con proyectos similares, backlog y estado de cada mejora |
+| [`estado_del_proyecto/bitacora_de_sesiones/2026-11-28_preparacion-v1.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-28_preparacion-v1.md) | v1.0.0: revisión de código, `.exe` portable, licencia, CI y pautas |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-22_interfaz-usuario-final.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-22_interfaz-usuario-final.md) | Lanzador único, vista previa, progreso, destino elegible y raíz limpia (`programa/`) |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md) | Mejoras técnicas, dependencias, SOCKS, portapapeles y empaquetado |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md) | Adopción de la metodología y auditoría inicial |

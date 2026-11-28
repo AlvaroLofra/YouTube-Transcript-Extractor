@@ -2,10 +2,37 @@
 
 Todos los cambios relevantes de este proyecto se documentan aquí. Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado [SemVer](https://semver.org/lang/es/).
 
-El proyecto aún no ha publicado ninguna versión numerada. Esta lista se ha reconstruido el 2026-11-03 a partir de `documentacion/guias_y_contexto/PLAN_DE_MEJORAS.md`.
+Las entradas anteriores a la 1.0.0 se reconstruyeron el 2026-11-03 a partir de `documentacion/guias_y_contexto/PLAN_DE_MEJORAS.md`.
 
 ## [Sin publicar]
-### Añadido (2026-11-22: interfaz para el usuario final)
+
+## [1.0.0] - 2026-11-28
+Primera versión publicable.
+
+### Añadido
+- **`Transcriptor.exe` portable** para Windows, sin necesidad de Python: sin ventana de consola, con icono propio y versión en Propiedades. Se publica como `.zip` con su huella SHA-256.
+- Número de versión visible: pie de la página, `--version` en la consola y `/api/ping`.
+- Licencia MIT, aviso legal (no afiliado a YouTube ni a Google) y créditos de terceros (`documentacion/CREDITOS.md`).
+- Pruebas automáticas en GitHub (ruff, tests y pip-audit), publicación automática del `.exe` al crear una versión, y Dependabot.
+- En la página principal, las flechas del teclado cambian entre «Transcribir» y «Biblioteca».
+- Avisos cuando el idioma pedido con `-l` no existe o la traducción no es posible.
+
+### Cambiado
+- Nombre visible: **Transcriptor de vídeos (para YouTube)**.
+- Transcribir otra vez un vídeo reutiliza su carpeta, aunque haya cambiado el título, y **sustituye** los archivos anteriores (también `capitulos/`). Los demás archivos de la carpeta no se tocan.
+- El aviso «ya transcrito» explica si se sustituirá o si se creará otra copia en la carpeta elegida.
+- Solo se aceptan enlaces de dominios de YouTube, y un ID con caracteres de más se rechaza en vez de recortarse.
+- El modo lote acepta listas guardadas con el Bloc de notas (BOM) y comentarios con sangría, y termina con código 1 si falla algún vídeo.
+- Versión mínima de Python: 3.11.
+
+### Corregido
+- **Seguridad:** otra web abierta en el navegador podía enviar órdenes al programa (apagarlo, transcribir o abrir carpetas) disfrazando el tipo de contenido. Ahora se exige el tipo exacto y se comprueba el origen.
+- El lanzador fallaba en redes con proxy del sistema (empresa o universidad): decía que el programa no arrancaba.
+- Capítulos repetidos si la página traía varias listas.
+- En el lector, dos capítulos con el mismo título enlazaban al mismo minuto.
+- Vídeos con títulos que Windows reserva (`CON`, `AUX`…) o con caracteres de control no se podían guardar.
+
+### Ya incluido antes de la 1.0.0 (2026-11-22)
 - Lanzador único `Transcribir video de YouTube.bat`. Abre el programa sin ventana negra y, si ya está abierto, lo reutiliza.
 - Botón «Cerrar programa» y cierre automático 15 min después de cerrar la página.
 - Vista previa antes de transcribir:

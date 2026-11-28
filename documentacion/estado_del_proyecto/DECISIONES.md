@@ -137,3 +137,50 @@
   - Necesita tkinter, que viene con el Python oficial. Sin él, la página lo explica.
   - El selector se pone delante y con foco mediante `AttachThreadInput` (`_take_foreground`).
   - Tras reiniciar el programa hay que volver a elegir la carpeta.
+
+---
+
+### D-12: Publicación en GitHub con un `.exe` portable, además del `.bat`
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó el plan de publicación v1.0.0)
+- **Estado:** Tomada. Completa D-10 sin anularla y actualiza D-01 (CI)
+- **Problema:** Para publicar el programa, la gente debe poder usarlo sin instalar Python. En D-10 se eligió el `.bat` porque siempre usa el código actual.
+- **Opciones consideradas:**
+  1. Solo `.bat`: exige Python.
+  2. Un `.exe` de un solo archivo (`--onefile`): se descomprime en cada arranque (más lento) y da más avisos falsos de antivirus.
+  3. Un `.zip` portable con una carpeta (`--onedir`): `Transcriptor.exe` más `_internal/`.
+  4. Reescribir en Rust para un binario más pequeño: descartado. La pieza clave (`youtube-transcript-api`) no tiene equivalente mantenido y el cuello de botella es la red.
+- **Decisión adoptada y motivo:** Las opciones 1 y 3 a la vez.
+  - El `.bat` sigue siendo el lanzador para quien descarga el código.
+  - `Transcriptor.exe` (sin consola, con icono propio y versión en Propiedades) es para quien solo quiere usarlo. Se publica en Releases.
+  - En el `.exe`, `lanzador.py` ejecuta la interfaz en el mismo proceso (`run_in_process`).
+  - GitHub Actions compila, prueba y publica el `.zip` con su SHA-256 al subir una etiqueta `vX.Y.Z` (`publicar.yml`). Las pruebas se ejecutan en cada cambio (`pruebas.yml`), y Dependabot avisa de nuevas versiones.
+- **Consecuencias:**
+  - Sin firma digital, Windows muestra «Windows protegió su PC». El README y el `LEEME.txt` lo explican.
+  - Cuando YouTube cambie algo, el `.exe` deja de funcionar hasta que se publique una versión nueva.
+  - Excepciones a la raíz mínima (D-09), porque las herramientas las exigen ahí: `LICENSE`, `.gitattributes` y `.github/`.
+
+---
+
+### D-13: `extractor.py` e `interfaz.py` pueden pasar de unas 400 líneas
+- **Fecha:** 2026-11-28
+- **Responsable:** Claude Code (plan aprobado por el usuario)
+- **Estado:** Tomada. Revisar si alguno pasa de 650 líneas
+- **Problema:** La checklist de salud de la biblioteca pide justificar los ficheros de más de unas 400 líneas. `extractor.py` tiene 571 líneas e `interfaz.py`, 519.
+- **Opciones consideradas:** dividirlos ahora o justificarlo.
+- **Decisión adoptada y motivo:** Justificarlo. Cada uno tiene una sola responsabilidad clara (pipeline y guardado; servidor y rutas seguras), está cubierto por tests, y sus partes ya separables están fuera (`cli.py`, `ytpage.py`, `formatos.py`, `biblioteca.py`). Dividirlos más tiene más riesgo que beneficio justo antes de publicar.
+- **Consecuencias:** Si crecen, lo primero que sale es la gestión de carpetas de destino de `interfaz.py` y el guardado de `extractor.py`.
+
+---
+
+### D-14: Licencia MIT y nombre visible «Transcriptor de vídeos (para YouTube)»
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó las decisiones por defecto del plan)
+- **Estado:** Tomada
+- **Problema:** Un repositorio público sin licencia no da permiso legal de uso. Usar la marca YouTube como nombre principal, o su logo, puede infringir sus normas de marca.
+- **Opciones consideradas:** MIT, Apache-2.0 o GPL; mantener «Extractor de Transcripciones de YouTube» o un nombre propio.
+- **Decisión adoptada y motivo:**
+  - **MIT:** la más simple y compatible con las dependencias (MIT, BSD, Apache-2.0, MPL-2.0 sin modificar).
+  - **Nombre:** «Transcriptor de vídeos», con «para YouTube» solo como descripción. Icono propio sin marcas de terceros.
+  - Aviso legal de no afiliación y de uso personal en el README, en el `LEEME.txt` del `.zip` y en el pie de la página.
+- **Consecuencias:** `LICENSE`, `documentacion/CREDITOS.md` y el aviso legal se mantienen al día al añadir dependencias o recursos.

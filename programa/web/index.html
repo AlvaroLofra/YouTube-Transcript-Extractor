@@ -137,6 +137,12 @@ function show(tab) {
 }
 $('tab-new').onclick = () => show('new');
 $('tab-lib').onclick = () => show('lib');
+// Teclado (patrón de pestañas WAI-ARIA): las flechas cambian de pestaña
+$('tab-new').parentElement.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const next = $('pane-new').hidden ? 'new' : 'lib';
+  show(next); $('tab-' + next).focus(); e.preventDefault();
+});
 
 // ---------------------------------------------------------------- opciones (por defecto, de config.json)
 fetch('/api/config').then(r => r.json()).then(cfg => {
