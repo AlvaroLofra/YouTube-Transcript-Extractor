@@ -24,7 +24,7 @@ function showClosed(message) {
     box = el('div', { id: 'closed-banner', className: 'closed', role: 'status' });
     document.body.append(box);
   }
-  box.textContent = message || 'El programa está cerrado. Para seguir, vuelve a abrir «Transcribir video de YouTube».';
+  box.textContent = message || 'El programa está cerrado. Para seguir, vuelve a abrirlo.';
 }
 
 (function heartbeat() {
@@ -47,7 +47,7 @@ function showClosed(message) {
 async function quitProgram() {
   if (window.transcribing && !confirm('Hay una transcripción en marcha. ¿Cerrar el programa de todas formas?')) return;
   try { await post('/api/shutdown'); } catch { /* ya estaba cerrado */ }
-  showClosed('Programa cerrado. Ya puedes cerrar esta pestaña. Para volver a usarlo, abre «Transcribir video de YouTube».');
+  showClosed('Programa cerrado. Ya puedes cerrar esta pestaña. Para volver a usarlo, ábrelo otra vez.');
   document.querySelectorAll('button, input').forEach(e => { e.disabled = true; });
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-quit]')) quitProgram(); });

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Script para compilar el Extractor de Transcripciones de YouTube en ejecutables Windows (.exe).
 Requiere PyInstaller (incluido en requirements-dev.txt).

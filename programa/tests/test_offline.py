@@ -460,7 +460,8 @@ def test_page_chapters_use_one_list_without_duplicates():
     ]}
     html = make_page(chapters=[]).replace('var ytInitialData = {"contents": {"panels": []}}',
                                           "var ytInitialData = " + json.dumps(data))
-    assert ytpage.analyze_watch_page(html)["chapters"] == [{"start": 0, "title": "Intro"}, {"start": 20, "title": "Medio"}]
+    expected = [{"start": 0, "title": "Intro"}, {"start": 20, "title": "Medio"}]
+    assert ytpage.analyze_watch_page(html)["chapters"] == expected
 
 
 def test_retranscribing_replaces_previous_files(offline_video, tmp_path, monkeypatch):

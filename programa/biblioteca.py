@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Biblioteca y modo lectura: leen del disco las transcripciones ya guardadas (sin red).
 Lo usa interfaz.py; aquí no hay nada del servidor web.
@@ -21,8 +20,9 @@ def _header_meta(text: str) -> Dict[str, str]:
     head = text[:1500]
     m = re.match(r"# Transcripción de YouTube: (.*)", head)
     meta["title"] = m.group(1).strip() if m else ""
-    for key, label in (("channel", r"Canal / Autor"), ("lang", r"Idioma"), ("date", r"Fecha de subida"),
-                       ("duration", r"Duración(?: aproximada)?"), ("chapters", r"Capítulos"), ("url", r"URL del vídeo")):
+    labels = (("channel", r"Canal / Autor"), ("lang", r"Idioma"), ("date", r"Fecha de subida"),
+              ("duration", r"Duración(?: aproximada)?"), ("chapters", r"Capítulos"), ("url", r"URL del vídeo"))
+    for key, label in labels:
         m = re.search(rf"^- {label}: (.*)$", head, re.M)
         meta[key] = m.group(1).strip() if m else ""
     return meta

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Lectura de la página pública de YouTube (sin API key): capítulos, metadatos, oEmbed y proxy.
 Nunca lanza excepciones por fallos de red o de formato: devuelve vacío y avisos.
@@ -50,7 +49,8 @@ def open_url(req: urllib.request.Request, timeout: float = 20):
                 opener = urllib.request.build_opener(handler)
                 return opener.open(req, timeout=timeout)
             except ImportError:
-                raise RuntimeError("Se especificó un proxy SOCKS pero 'PySocks' no está instalado. Instálalo con: pip install PySocks")
+                raise RuntimeError("Se especificó un proxy SOCKS pero 'PySocks' no está instalado. "
+                                   "Instálalo con: pip install PySocks")
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": _proxy_url, "https": _proxy_url}))
         return opener.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)
@@ -79,7 +79,7 @@ def parse_description_chapters(description: str) -> List[Dict[str, Any]]:
             found.append({"start": timecode_to_seconds(m.group(1)), "title": m.group(2).strip()})
     if len(found) < 3 or found[0]["start"] != 0:
         return []
-    if any(b["start"] <= a["start"] for a, b in zip(found, found[1:])):
+    if any(b["start"] <= a["start"] for a, b in zip(found, found[1:], strict=False)):
         return []
     return found
 

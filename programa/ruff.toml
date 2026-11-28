@@ -1,0 +1,14 @@
+# Revisor de estilo y errores comunes (ruff). Se ejecuta con: python -m ruff check programa
+line-length = 120
+target-version = "py310"
+
+[lint]
+# E/W: estilo PEP 8 · F: errores (nombres sin definir, imports sin usar) · B: fallos típicos · UP: sintaxis moderna
+select = ["E", "W", "F", "B", "UP"]
+ignore = [
+    "UP006", "UP035", "UP045",  # se mantienen typing.List/Dict/Optional: el código es legible así y funciona en 3.10+
+    "B904",                     # los errores se traducen a mensajes claros a propósito (raise ... sin from)
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["E402"]            # los tests añaden programa/ a sys.path antes de importar

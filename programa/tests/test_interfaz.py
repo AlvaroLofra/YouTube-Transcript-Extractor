@@ -79,7 +79,7 @@ def q(path, **kw):
 # ------------------------------------------------------------------ páginas, seguridad básica
 
 def test_pages_are_served(server):
-    for path, marker in (("/", b"Extractor de Transcripciones"), ("/lector", b"Lector"),
+    for path, marker in (("/", b"Transcriptor de v"), ("/lector", b"Lector"),
                          ("/static/estilo.css", b"--red:"), ("/static/comun.js", b"/api/ping")):
         status, data, _ = call(server, path)
         assert status == 200 and marker in data
@@ -128,7 +128,8 @@ def test_preview_shows_video_before_transcribing(server):
 
 def test_preview_of_video_without_subtitles(server, monkeypatch):
     monkeypatch.setattr(extractor, "original_transcript_info",
-                        lambda vid, retries=3: {"ok": False, "error": "El vídeo tiene las transcripciones desactivadas"})
+                        lambda vid, retries=3: {"ok": False,
+                                                "error": "El vídeo tiene las transcripciones desactivadas"})
     p = jcall(server, q("/api/preview", url=VIDEO_ID))[1]
     assert p["transcript"]["ok"] is False and "desactivadas" in p["transcript"]["error"]
     assert p["title"] == "Curso de prueba"
@@ -306,7 +307,7 @@ def test_watchdog_closes_idle_server_but_not_during_a_transcription(monkeypatch)
 def test_launcher_detects_a_running_instance(server, tmp_path, monkeypatch):
     port = int(server.rsplit(":", 1)[1])
     assert interfaz.APP_ID == lanzador.APP_ID
-    assert jcall(server, "/api/ping")[1] == {"app": interfaz.APP_ID}
+    assert jcall(server, "/api/ping")[1] == {"app": interfaz.APP_ID, "version": interfaz.__version__}
     assert lanzador.ping(port) is True
 
     closed = lanzador.free_port()
@@ -352,4 +353,5 @@ def test_reader_links_duplicate_chapter_titles_to_their_own_time(server, monkeyp
     monkeypatch.setattr(ytpage, "fetch_watch_page", lambda vid: make_page(chapters=chapters))
     _, d = extract(server)
     doc = jcall(server, "/api/doc?folder=" + urllib.parse.quote(d["folder"]))[1]
-    assert [(s["title"], s["time"]) for s in doc["sections"]] == [("Demo", "00:00"), ("Pausa", "00:20"), ("Demo", "00:40")]
+    expected = [("Demo", "00:00"), ("Pausa", "00:20"), ("Demo", "00:40")]
+    assert [(s["title"], s["time"]) for s in doc["sections"]] == expected

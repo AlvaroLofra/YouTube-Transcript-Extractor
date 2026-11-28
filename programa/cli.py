@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
 """
-Interfaz de línea de comandos (CLI) del Extractor de Transcripciones de YouTube.
+Interfaz de línea de comandos (CLI) del Transcriptor de vídeos (para YouTube).
 Contiene el parseo de argumentos, modo interactivo, atajos de portapapeles y presentación de resultados.
 """
 
@@ -8,7 +7,7 @@ import sys
 import time
 import argparse
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     try:
@@ -22,6 +21,7 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
         pass
 
 import extractor
+from version import __version__
 from ytpage import set_proxy
 
 
@@ -88,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Extrae la transcripción oficial de un vídeo de YouTube (idioma original, con y sin tiempos)."
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("url", nargs="?", help="URL del vídeo (watch, youtu.be, shorts, embed) o ID")
     p.add_argument("-c", "--clipboard", action="store_true",
                    help="Leer URL directamente desde el portapapeles del sistema")
@@ -106,7 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retry", type=int, default=None, help="Reintentos ante fallos de red (por defecto 3)")
     p.add_argument("--delay", type=float, default=None, help="Segundos de espera entre vídeos del lote")
     p.add_argument("--proxy", default=None, help="Proxy HTTP/HTTPS/SOCKS: http://... o socks5://usuario:clave@host:puerto")
-    p.add_argument("--config", default=None, help=f"Archivo de configuración JSON (por defecto {extractor.CONFIG_PATH.name})")
+    p.add_argument("--config", default=None,
+                   help=f"Archivo de configuración JSON (por defecto {extractor.CONFIG_PATH.name})")
     p.add_argument("-b", "--batch", help="Archivo de texto con un vídeo por línea")
     p.add_argument("--overwrite", action="store_true", help="En lote: rehacer también los vídeos ya extraídos")
     return p

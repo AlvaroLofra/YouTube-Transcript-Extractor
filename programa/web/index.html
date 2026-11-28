@@ -1,17 +1,18 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Extractor de Transcripciones</title>
+<title>Transcriptor de vídeos</title>
+<link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/estilo.css">
 </head>
 <body><main>
   <header class="top">
-    <a class="brand" href="/">Extractor de transcripciones</a>
+    <a class="brand" href="/">Transcriptor de vídeos</a>
     <nav class="tabs" role="tablist" aria-label="Secciones">
       <button role="tab" id="tab-new" aria-selected="true" aria-controls="pane-new">Transcribir</button>
       <button role="tab" id="tab-lib" aria-selected="false" aria-controls="pane-lib">Biblioteca</button>
     </nav>
-    <button class="quit" type="button" data-quit title="Apaga el programa. Para volver, abre «Transcribir video de YouTube».">Cerrar programa</button>
+    <button class="quit" type="button" data-quit title="Apaga el programa. Para volver, ábrelo otra vez.">Cerrar programa</button>
   </header>
 
   <div id="pane-new" role="tabpanel" aria-labelledby="tab-new">
@@ -88,6 +89,7 @@
     <input type="search" id="q" placeholder="Buscar por título, canal o dentro del texto…" aria-label="Buscar en la biblioteca">
     <div id="lib" style="margin-top:8px"></div>
   </div>
+  <footer class="foot"><span id="version"></span> · No afiliado a YouTube ni a Google</footer>
 </main>
 <script src="/static/comun.js"></script>
 <script>
@@ -144,6 +146,7 @@ fetch('/api/config').then(r => r.json()).then(cfg => {
     $('formats').append(el('label', { className:'fmt' }, cb, el('b', { textContent:name }), el('small', { textContent:help })));
   }
   $('clean').checked = cfg.clean;
+  $('version').textContent = 'Versión ' + cfg.version;
   state.defaultPath = cfg.dest_path;
   setDest(0, cfg.dest_path);
 });

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Arranque para el usuario final (lo llama «Transcribir video de YouTube.bat», en la raíz del proyecto).
 

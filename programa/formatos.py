@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Construcción de los formatos de salida a partir de los segmentos de la transcripción:
 texto con/sin tiempos, Markdown, SRT, VTT y un archivo por capítulo. Sin red ni disco.
@@ -92,7 +91,7 @@ def split_sections(snippets: List[Snippet], chapters: Optional[List[Chapter]]) -
     buckets: List[List[Snippet]] = [[] for _ in ordered]
     for s in snippets:
         buckets[max(bisect.bisect_right(starts, s["start"]) - 1, 0)].append(s)
-    return [(c, b) for c, b in zip(ordered, buckets) if b]
+    return [(c, b) for c, b in zip(ordered, buckets, strict=True) if b]
 
 
 def reading_sections(sections: List[Section]) -> List[Section]:
@@ -264,7 +263,8 @@ def build_chapter_files(
         head = (
             f"# {chapter['title']}\n"
             f"- Vídeo: {metadata['title']} ({metadata['author']})\n"
-            f"- Capítulo {i} de {len(reading)} · empieza en {format_timestamp(chapter['start'], force_hours=has_hours)}\n"
+            f"- Capítulo {i} de {len(reading)} · "
+            f"empieza en {format_timestamp(chapter['start'], force_hours=has_hours)}\n"
             f"{'=' * 70}\n\n"
         )
         files.append((f"{i:02d} - {sanitize_filename(chapter['title'], 60)}.txt", head + body))

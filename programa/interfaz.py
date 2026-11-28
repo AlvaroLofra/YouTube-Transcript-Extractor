@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
-Interfaz web local del Extractor de Transcripciones de YouTube.
+Interfaz web local del Transcriptor de vídeos (para YouTube).
 Sin dependencias extra: servidor http de la librería estándar, solo accesible desde este equipo.
 
 Uso normal: doble clic en «Transcribir video de YouTube.bat» (raíz del proyecto), que llama a lanzador.py.
@@ -28,6 +27,7 @@ import biblioteca
 import extractor
 from extractor import DEFAULT_OUT_DIR, VALID_FORMATS, load_config, process_youtube_video, run_options
 from formatos import format_timestamp
+from version import __version__
 from ytpage import set_proxy
 
 WEB_DIR = (
@@ -124,7 +124,8 @@ def choose_folder_dialog(initial: Path) -> Optional[str]:
     try:
         # Ventana dueña invisible (no oculta: una ventana oculta no puede recibir el foco).
         win.overrideredirect(True)
-        win.geometry(f"1x1+{win.winfo_screenwidth() // 3}+{win.winfo_screenheight() // 5}")  # el diálogo sale junto a ella
+        # El diálogo sale junto a esta ventana
+        win.geometry(f"1x1+{win.winfo_screenwidth() // 3}+{win.winfo_screenheight() // 5}")
         win.attributes("-alpha", 0.0)
         win.attributes("-topmost", True)
         win.update()
@@ -341,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
             name, ctype = STATIC[url.path]
             self._send(200, (WEB_DIR / name).read_bytes(), ctype)
         elif url.path == "/api/ping":
-            self._json(200, {"app": APP_ID})
+            self._json(200, {"app": APP_ID, "version": __version__})
         elif url.path == "/file":
             target = safe_file(arg("folder"), arg("name"), arg("sub"), arg("root"))
             if target is None:
@@ -356,7 +357,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"error": str(e)})
                 return
             self._json(200, {"formats": cfg["formats"], "clean": cfg["clean"], "valid_formats": list(VALID_FORMATS),
-                             "dest_path": str(out_dir())})
+                             "dest_path": str(out_dir()), "version": __version__})
         elif url.path == "/api/library":
             self._json(200, {"items": biblioteca.library(roots(), arg("q"))})
         elif url.path == "/api/doc":

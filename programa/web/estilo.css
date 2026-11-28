@@ -159,3 +159,4 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
   .steps { grid-template-columns:1fr; }
   .steps li:not(.now) { display:none; }
 }
+.foot { margin-top:40px; padding-top:12px; border-top:1px solid var(--rule); color:var(--muted); font-size:.8rem; }
