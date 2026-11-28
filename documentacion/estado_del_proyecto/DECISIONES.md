@@ -29,10 +29,10 @@
 ### D-03: Un vídeo por uso
 - **Fecha:** 2026-11-03 o antes
 - **Responsable:** Usuario
-- **Estado:** Tomada
+- **Estado:** Actualizada por D-17 (2026-11-28)
 - **Problema:** Se valoró procesar listas y canales, con o sin `yt-dlp`.
 - **Decisión adoptada y motivo:** Un vídeo en cada uso. La pregunta sobre `yt-dlp` queda sin objeto.
-- **Consecuencias:** Se descartan 2.1, 2.2, 2.5, 2.6, 2.7 y 3.1 del plan. `--batch` se mantiene para una lista de enlaces escrita a mano.
+- **Consecuencias:** Se descartan 2.1, 2.2, 2.5, 2.6, 2.7 y 3.1 del plan. `--batch` se mantiene para una lista de enlaces escrita a mano. *(En D-17 se añade una cola rápida de hasta 20 enlaces pegados a mano en la web, manteniendo descartados los canales y `yt-dlp`.)*
 
 ---
 
@@ -123,7 +123,7 @@
 ### D-11: Carpeta de destino elegida solo con el selector nativo, sin recordarla
 - **Fecha:** 2026-11-22
 - **Responsable:** Claude Code, a petición del usuario («que te deje elegir dónde guardar, siendo el sitio por defecto el de siempre»)
-- **Estado:** Tomada
+- **Estado:** Actualizada por D-15 (2026-11-28)
 - **Problema:** El navegador no puede dar rutas de carpeta. Aceptar rutas escritas desde la página abriría la puerta a escribir o leer en cualquier sitio del disco.
 - **Opciones consideradas:**
   1. Campo de texto con la ruta.
@@ -184,3 +184,52 @@
   - **Nombre:** «Transcriptor de vídeos», con «para YouTube» solo como descripción. Icono propio sin marcas de terceros.
   - Aviso legal de no afiliación y de uso personal en el README, en el `LEEME.txt` del `.zip` y en el pie de la página.
 - **Consecuencias:** `LICENSE`, `documentacion/CREDITOS.md` y el aviso legal se mantienen al día al añadir dependencias o recursos.
+
+
+---
+
+### D-15: Ajustes desde la web y carpeta fija opcional (sin enviar rutas desde el navegador)
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó el plan de mejoras tras v1.0.0)
+- **Estado:** Tomada (actualiza D-11)
+- **Problema:** Una persona no técnica no va a copiar `config.ejemplo.json` ni editar JSON para recordar sus formatos favoritos, un proxy o una carpeta fija de salida.
+- **Opciones consideradas:**
+  1. Mantener la edición manual de `config.json` (D-11).
+  2. Permitir escribir rutas en un campo de texto web (descartado por seguridad).
+  3. Panel de Ajustes en la web que guarda en `config.json` (y fija una carpeta elegida antes con el selector nativo usando solo su índice entero).
+- **Decisión adoptada y motivo:** Opción 3. Mantiene intacta la invariante de seguridad (el navegador nunca envía rutas) y permite restaurar `transcripciones/` en un clic. Si la carpeta del programa es de solo lectura (p. ej. `Archivos de programa`), se usa la carpeta de configuración del usuario (`%LOCALAPPDATA%\Transcriptor` o `~/.config/transcriptor`).
+- **Consecuencias:** `POST /api/settings` y `destinos.save_user_config` escriben `config.json` de forma atómica; `extractor.load_config` consulta la ruta alternativa si no existe `programa/config.json`.
+
+---
+
+### D-16: Selector opcional de idioma y traducción en la interfaz web
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó el plan de mejoras tras v1.0.0)
+- **Estado:** Tomada (actualiza Regla 9 de `AGENTS.md`)
+- **Problema:** La consola ya admitía `-l` y `-t`, pero en la web era imposible elegir otra pista manual disponible o una traducción de YouTube aunque el usuario la necesitara.
+- **Decisión adoptada y motivo:** El valor por defecto sigue siendo **siempre el idioma original hablado** (cero clics extra). Cuando el vídeo ofrece varias pistas o traducción, se muestra un selector discreto en la vista previa.
+- **Consecuencias:** `/api/preview` añade `tracks` manteniendo intacto `transcript`; `POST /api/extract` valida códigos de idioma (`_LANG_CODE_RE`).
+
+---
+
+### D-17: Cola rápida de varios enlaces en la web (sin canales ni `yt-dlp`)
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó el plan de mejoras tras v1.0.0)
+- **Estado:** Tomada (actualiza D-03)
+- **Problema:** Quien quiere transcribir 3–10 vídeos de un curso tenía que abrir la consola (`--batch`) o ir pegando uno por uno.
+- **Decisión adoptada y motivo:** Añadir un modo conmutable «¿Varios vídeos a la vez?» (hasta 20 enlaces pegados, uno por línea) con salto de ya transcritos, barra de progreso por vídeo, cancelación y reintento de fallidos. Siguen descartados los canales completos y `yt-dlp`.
+- **Consecuencias:** Nuevos endpoints `POST /api/extract-batch` y `POST /api/job/cancel` delegados en `trabajos.py`.
+
+---
+
+### D-18: Exportación Word (`.docx`) sin dependencias, modularización (D-13) y empaquetado multiplataforma
+- **Fecha:** 2026-11-28
+- **Responsable:** Usuario (aprobó el plan de mejoras tras v1.0.0)
+- **Estado:** Tomada (desarrolla D-12 y D-13)
+- **Problema:** Muchos usuarios no técnicos prefieren abrir la transcripción en Word/LibreOffice/Google Docs antes que en Markdown, y parte del público usa macOS o Linux. Además, `extractor.py` e `interfaz.py` superaban el umbral de 650 líneas de D-13 al crecer las funciones.
+- **Opciones consideradas para `.docx`:** añadir `python-docx` (nueva dependencia y mayor tamaño del `.exe`) o generar OOXML estándar con `zipfile` + XML de la librería estándar.
+- **Decisión adoptada y motivo:**
+  - **`.docx` sin dependencias (`programa/docx_export.py`):** genera OOXML válido con estilos, metadatos y `Heading 2` para el Panel de Navegación de Word, sin añadir dependencias ni superficie en `pip-audit`.
+  - **Modularización (D-13):** se extraen `programa/destinos.py` (carpetas seguras, papelera, ZIP, ajustes y actualizaciones), `programa/guardado.py` (nombres, recorte `MAX_PATH` y escritura en disco) y `programa/trabajos.py` (trabajos asíncronos y cola), manteniendo todos los módulos por debajo de 650 líneas.
+  - **Multiplataforma:** `build_exe.py` y `publicar.yml` compilan y prueban paquetes portables para Windows (`.zip`), macOS (`.zip`) y Linux (`.tar.gz`), más un generador de manifiestos Winget (`programa/herramientas/winget/generar_manifiesto.py`).
+- **Consecuencias:** `CREDITOS.md` no requiere librerías nuevas; el `.exe` sigue ligero y la CI comprueba también Linux (`ubuntu-latest`).

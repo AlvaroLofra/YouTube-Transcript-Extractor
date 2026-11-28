@@ -6,6 +6,35 @@ Las entradas anteriores a la 1.0.0 se reconstruyeron el 2026-11-03 a partir de `
 
 ## [Sin publicar]
 
+### Añadido
+- **Exportación a Word (`.docx`)** sin dependencias externas (`programa/docx_export.py`): documento OOXML con metadatos, encabezados de capítulo navegables (`Heading 2`) y texto limpio, disponible en la web, consola (`-f docx`) y Biblioteca.
+- **Panel de Ajustes en la interfaz web:** permite guardar formatos por defecto, limpieza, carpeta fija (elegida con el selector nativo), proxy opcional y comprobación de actualizaciones en `config.json` sin editar archivos a mano (D-15).
+- **Atajo en 1 clic desde YouTube (Bookmarklet)** y soporte de `?url=` al abrir la página principal, además de **arrastrar y soltar enlaces (Drag & Drop)** directamente sobre la web.
+- **Biblioteca enriquecida:** búsqueda **sin importar tildes**, filtros por canal e idioma, descarga de la carpeta completa en **ZIP** (`/api/download-zip`), descarga como adjunto (`?download=1`) y botón **Eliminar** con confirmación (envía a la Papelera en Windows).
+- **Modo lectura mejorado:** buscador interno sin tildes con navegación `▲`/`▼` y `Enter`, alternancia entre vista **Lectura** y **Con tiempos clicables**, botón **Copiar capítulo** en cada sección, tema visual manual (**Auto / Claro / Oscuro**) e **Imprimir / Guardar como PDF** (`@media print`).
+- **Acciones rápidas para IA en el resultado:** conteo de palabras y tiempo de lectura, «Copiar con tiempos», «Copiar texto», «Descargar ZIP» y botón «Copiar» por cada capítulo.
+- **Selector opcional de idioma y traducción en la vista previa web** (manteniendo el idioma original como valor por defecto; D-16).
+- **Cola rápida de varios enlaces en la web** (hasta 20 vídeos pegados, con salto de ya transcritos, progreso por vídeo, cancelación y reintento de fallidos; D-17).
+- **Comprobación discreta de actualizaciones** contra GitHub Releases (`/api/check-update`), con botón manual y opción en Ajustes.
+- **Soporte para enlaces de directos (`/live/<ID>`)** tanto en Python como en la interfaz web.
+- **Empaquetado y CI multiplataforma:** `build_exe.py` y `publicar.yml` ahora generan paquetes portables para Windows (`.zip`), macOS (`.zip`) y Linux (`.tar.gz`); `pruebas.yml` corre también en Linux (`ubuntu-latest`); plantilla generadora de manifiestos **Winget** (`programa/herramientas/winget/generar_manifiesto.py`).
+
+### Cambiado
+- **Vista previa más rápida y con menos peticiones a YouTube:** metadatos, página HTML y subtítulos se cargan en paralelo y se cachean en memoria 5 minutos para reutilizarse al pulsar «Transcribir» (evitando descargar dos veces el HTML de YouTube y reduciendo el riesgo de bloqueos de IP).
+- **Reproductor perezoso con miniatura:** la vista previa muestra la miniatura del vídeo y solo carga el `<iframe>` de YouTube si el usuario pulsa reproducir o un capítulo (evitando confusión cuando el autor desactiva la inserción externa).
+- **Párrafos más legibles en subtítulos automáticos sin puntuación:** `group_paragraphs` pasa a complejidad $O(n)$ e introduce cortes suaves cuando no hay signos de puntuación.
+- **Lectura más rápida del disco:** la Biblioteca y la detección de duplicados leen solo los primeros 1,2–1,5 KB de cada archivo en lugar de cargarlo entero en RAM.
+- **Modularización (D-13):** extracción de `programa/destinos.py`, `programa/guardado.py` y `programa/trabajos.py` para mantener todos los módulos por debajo de 650 líneas.
+- **Títulos unificados:** actualizados los restos del nombre antiguo en `Transcribir video de YouTube.bat`, `cli.py`, `consola.bat` y `portapapeles.bat` según D-14.
+
+### Corregido
+- **Estilos rotos en el modo lectura (`lector.html`):** corregidas las clases inexistentes `.sec` → `.btn`, la variable `var(--accent)` → `var(--red)` y añadido `rel="noopener"` en enlaces externos.
+- **Rutas largas en Windows (`MAX_PATH` = 260 caracteres):** recorte automático y seguro de carpeta y nombre base cuando la carpeta de destino tiene una ruta larga (p. ej. `OneDrive` o `Descargas`), conservando siempre el ID del vídeo.
+- **Desincronización de la interfaz al fallar o cambiar de vídeo durante una transcripción:** tras un error el botón muestra «Reintentar» (y respeta si el vídeo actual no tiene subtítulos); si se pega otro vídeo mientras termina el anterior, el resultado viejo ya no pisa la vista previa nueva.
+- **Doble clic rápido y carpetas de solo lectura en `lanzador.py`:** mutex/lock de arranque contra instancias duplicadas y respaldo automático de `.puerto`, `registro.log` y `config.json` en la carpeta de usuario si el directorio del programa no admite escritura.
+- **«Abrir carpeta» fuera de Windows:** soporte real con `open` en macOS y `xdg-open` en Linux.
+- **Seguridad y concurrencia del servidor local:** límite estricto de `Content-Length` (0 a 64 KB, devolviendo `400`/`413`), bloqueo en `EXTRA_ROOTS` (`ROOTS_LOCK`) y proxy aislado por contexto (`ContextVar`) entre hilos.
+
 ## [1.0.0] - 2026-11-28
 Primera versión publicable.
 

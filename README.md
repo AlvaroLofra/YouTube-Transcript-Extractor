@@ -2,20 +2,20 @@
 
 # Transcriptor de vídeos (para YouTube)
 
-Convierte un vídeo de YouTube en texto: la transcripción oficial, en el **idioma original** del vídeo, **dividida por capítulos** si los tiene. Sin claves de API, sin cuentas y todo en tu equipo.
+Convierte vídeos de YouTube en texto: la transcripción oficial, en el **idioma original** del vídeo (o el que elijas), **dividida por capítulos** si los tiene. Sin claves de API, sin cuentas y todo en tu equipo.
 
 ### [⬇ Descargar para Windows (portable, sin instalar)](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest/download/Transcriptor-windows.zip)
 
-Última versión y notas de cada versión: [Releases](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest).
+Última versión, paquetes para **Windows, macOS y Linux** y notas de cambios: [Releases](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest).
 
-## Descargar y usar (Windows, sin instalar nada)
+## Descargar y usar (sin instalar nada)
 
-1. Descarga [`Transcriptor-windows.zip`](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest/download/Transcriptor-windows.zip) (siempre la última versión).
-2. Descomprímelo donde quieras (también en un USB) y abre `Transcriptor/Transcriptor.exe`.
+1. Descarga el paquete de tu sistema en [Releases](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest) (en Windows, [`Transcriptor-windows.zip`](https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest/download/Transcriptor-windows.zip)).
+2. Descomprímelo donde quieras (también en un USB) y abre `Transcriptor/Transcriptor.exe` (o `Transcriptor` en macOS/Linux).
 3. En el navegador:
-   - pega el enlace del vídeo;
-   - comprueba en la vista previa que es el que quieres;
-   - elige qué guardar y dónde;
+   - pega o arrastra el enlace del vídeo (o pulsa **¿Varios vídeos a la vez?** para una cola de hasta 20 enlaces);
+   - comprueba en la vista previa el título, capítulos e idioma (si quieres, cambia de pista o traduce);
+   - elige qué guardar y dónde (puedes fijar tus preferencias en **Ajustes**);
    - pulsa **Transcribir**.
 
 Cuando termines, pulsa **Cerrar programa** o cierra la pestaña: se apaga solo al rato.
@@ -28,7 +28,7 @@ Cuando termines, pulsa **Cerrar programa** o cierra la pestaña: se apaga solo a
 ## Usarlo con Python (desde el código)
 
 1. Ten [Python](https://www.python.org/) 3.11 o posterior (marca «Add Python to PATH» al instalarlo).
-2. Descarga el código y haz doble clic en **`Transcribir video de YouTube.bat`**. La primera vez instala solo lo que falte.
+2. Descarga el código y haz doble clic en **`Transcribir video de YouTube.bat`** (en macOS/Linux: `python programa/lanzador.py`). La primera vez instala solo lo que falte.
 
 También tiene modo consola (`python programa/extractor.py "<enlace>"`), con lotes y más opciones.
 
@@ -37,16 +37,22 @@ También tiene modo consola (`python programa/extractor.py "<enlace>"`), con lot
 Una carpeta con el título del vídeo (por defecto dentro de `transcripciones/`) con:
 - **Siempre**, dos textos:
   - uno con el minuto de cada frase, como el panel de YouTube;
-  - otro seguido, en párrafos, para leer o pasar a una IA.
+  - otro seguido, en párrafos legibles, para leer o pasar a una IA.
 - **Si quieres**, más formatos y una limpieza del texto:
-  - Markdown con enlaces a cada minuto;
-  - subtítulos SRT y VTT;
-  - datos JSON;
-  - un archivo por capítulo;
-  - la descripción del vídeo;
+  - **Documento Word (`.docx`)** con capítulos navegables;
+  - **Markdown** con índice y enlaces clicables a cada minuto;
+  - subtítulos **SRT** y **VTT**;
+  - datos **JSON**;
+  - **un archivo por capítulo**;
+  - la **descripción** del vídeo;
   - quitar `[Music]`, ♪ y `>>` del texto.
 
-En la propia página tienes también una **Biblioteca** con buscador (también dentro del texto) y un **modo lectura**.
+En la propia página tienes también:
+- **Biblioteca** con búsqueda sin tildes (también dentro del texto), filtros por canal/idioma, descarga en **ZIP** y eliminación segura (a la Papelera en Windows);
+- **Modo lectura** con buscador interno, vista continua o **con marcas de tiempo clicables**, copia por capítulo, tema claro/oscuro manual e **Imprimir / Guardar como PDF**;
+- **Ajustes** para guardar tus formatos, carpeta fija, proxy o avisos de actualización sin editar archivos a mano, además de un marcador de 1 clic desde YouTube.
+
+> **Privacidad.** Además de YouTube, el programa solo se conecta a GitHub para avisarte si hay una versión nueva (consulta la última versión publicada, sin enviar datos tuyos). Viene activado; puedes desactivarlo en **Ajustes** («Comprobar discretamente si hay una versión nueva…»).
 
 📖 Guía completa, consola y solución de problemas: [`documentacion/guias_y_contexto/INSTRUCCIONES.md`](documentacion/guias_y_contexto/INSTRUCCIONES.md).
 
@@ -66,7 +72,7 @@ En la propia página tienes también una **Biblioteca** con buscador (también d
 
 | | |
 |---|---|
-| `Transcribir video de YouTube.bat` | El programa con Python: doble clic aquí |
+| `Transcribir video de YouTube.bat` | El programa con Python en Windows: doble clic aquí |
 | `transcripciones/` | Tus transcripciones (se crea al usarlo) |
 | `documentacion/` | Guía de uso y documentación técnica |
 | `programa/` | El código (no hace falta tocarlo) |

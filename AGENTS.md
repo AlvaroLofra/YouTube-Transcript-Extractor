@@ -27,17 +27,21 @@ README.md · LICENSE · AGENTS.md (CLAUDE.md y GEMINI.md apuntan aquí) · CLAUD
 transcripciones/       <- GENERADO: una carpeta por vídeo (destino por defecto)
 documentacion/         <- Índice, estado, decisiones, bitácoras, guía de uso, plan, mapa de código y CHANGELOG
 programa/
-  extractor.py         <- Pipeline, transcripción, vista previa, nombres y guardado, configuración
+  extractor.py         <- Pipeline, transcripción, vista previa en paralelo con caché, configuración
+  guardado.py          <- Nombres, protección MAX_PATH en Windows, detección de duplicados y guardado
   cli.py               <- Consola: opciones, modo interactivo, portapapeles, lote
-  ytpage.py            <- Página pública de YouTube: capítulos, metadatos, oEmbed, proxy
+  ytpage.py            <- Página pública de YouTube: capítulos, metadatos, oEmbed, proxy por contexto
   formatos.py          <- Formatos de salida (txt, md, srt, vtt, capítulos), limpieza. Sin red ni disco
-  interfaz.py          <- Servidor web local (127.0.0.1): vista previa, trabajos con progreso, destino, cierre
-  biblioteca.py        <- Biblioteca y modo lectura (solo lee del disco)
-  lanzador.py          <- Arranque sin ventana; reutiliza una instancia abierta. Entrada del .exe
+  docx_export.py       <- Generador de Word (.docx) OOXML sin dependencias externas
+  interfaz.py          <- Servidor web local (127.0.0.1): rutas HTTP, seguridad, cierre
+  destinos.py          <- Carpetas seguras, selector nativo, papelera, descarga ZIP, Ajustes y actualizaciones
+  trabajos.py          <- Trabajos asíncronos (vídeo individual y cola cancelable) y payloads de la web
+  biblioteca.py        <- Biblioteca (búsqueda sin tildes) y modo lectura (continuo + con tiempos)
+  lanzador.py          <- Arranque sin ventana; mutex contra doble clic; reutiliza instancia; respaldo solo lectura
   version.py           <- Versión única (SemVer) y nombre visible
-  web/                 <- index.html, lector.html, estilo.css, comun.js, icono.ico/.png
+  web/                 <- index.html (+ index.js, paneles.js), lector.html, estilo.css, comun.js, icono.ico/.png
   tests/ · pytest.ini  <- Sin red (conftest, test_offline, test_interfaz); test_extractor mezcla básicas y `live`
-  herramientas/        <- consola.bat, portapapeles.bat, compilar_exe.bat + build_exe.py, crear_icono.py
+  herramientas/        <- consola.bat, portapapeles.bat, compilar_exe.bat + build_exe.py, crear_icono.py, winget/
   ruff.toml            <- Configuración del revisor de estilo
   config.ejemplo.json  <- Plantilla de programa/config.json (opcional, no versionado)
   requirements*.txt    <- Dependencias (uso / desarrollo)
@@ -66,19 +70,19 @@ Mapa por funcionalidad y tests: `documentacion/notas_tecnicas/mapa_codigo.md`.
 ## Reglas técnicas del proyecto (no cambiar sin consultar)
 1. **Doble versión obligatoria:** toda extracción genera `_CON_TIEMPOS.txt` y `_SIN_TIEMPOS.txt`. Los demás formatos son opcionales.
 2. **Sin claves de API:** metadatos vía oEmbed y la página pública; transcripciones vía `youtube-transcript-api`.
-3. **URLs admitidas:** `/watch?v=`, `youtu.be/`, `/shorts/`, `/embed/` e IDs directos, solo en dominios de YouTube y sin recortar IDs largos. Mismas reglas en `extract_video_id` y en `videoId` (`web/index.html`).
+3. **URLs admitidas:** `/watch?v=`, `youtu.be/`, `/shorts/`, `/embed/`, `/live/` e IDs directos, solo en dominios de YouTube y sin recortar IDs largos. Mismas reglas en `extract_video_id` y en `videoId` (`web/index.js`).
 4. **Nombres seguros:** todo nombre de archivo o carpeta pasa por `sanitize_filename` (y en carpetas, sin punto ni espacio final). Patrones configurables con `{title} {channel} {date} {id}`.
 5. **UTF-8:** toda lectura y escritura especifica `encoding="utf-8"`.
 6. **Capítulos:** si el vídeo los tiene, todas las versiones se dividen por capítulo (oficiales de `ytInitialData`; si no, marcas de la descripción). La versión con tiempos corta siempre por tiempo exacto; solo la de lectura (`reading_sections`) mueve una frase sin cerrar al capítulo siguiente.
 7. **`ytpage.py` nunca lanza excepciones** por red o formato: devuelve vacío y `warnings`, que llegan al resultado, a la consola y a la interfaz.
 8. **Una carpeta por vídeo:** `<destino>/<patrón de carpeta>/`, con destino por defecto `transcripciones/` en la raíz del proyecto (`extractor.DEFAULT_OUT_DIR`). Si ya existe con transcripciones de OTRO vídeo, se añade ` (ID)`. Si el vídeo ya está en el destino, se reutiliza su carpeta y se sustituyen sus archivos (solo los que genera el programa para ese vídeo). Resultado: `result["folder"]` (Path) y `result["files"]` (solo archivos).
-9. **Idioma original por defecto:** sin `-l`, `pick_original_transcript` elige el idioma de la pista auto-generada (siempre el hablado) y prefiere una manual en ese idioma. La interfaz nunca traduce.
+9. **Idioma original por defecto:** sin `-l` (ni pista elegida en la web), `pick_original_transcript` elige el idioma de la pista auto-generada (siempre el hablado) y prefiere una manual en ese idioma. En la web existe un selector opcional discreto de pista y traducción (D-16).
 10. **Limpieza opcional:** `clean_snippets` solo afecta a los formatos de texto; el JSON conserva el original. Por defecto, el texto queda tal cual.
 11. **Interfaz solo local y segura:**
     - Escucha en 127.0.0.1 y rechaza (403) toda petición cuya cabecera `Host` no sea `127.0.0.1:<puerto>` o `localhost:<puerto>` (DNS rebinding).
-    - Los POST exigen el tipo exacto `application/json` (no un texto que lo contenga) y, si llega `Origin`, que sea la propia página (CSRF). Amenazas: `documentacion/notas_tecnicas/modelo_amenazas.md`.
-    - `/file` solo sirve `<carpeta de destino>/<carpeta>/<archivo>` (y `capitulos/`), validando con `safe_folder`/`safe_file`.
-    - Las carpetas de destino son la de por defecto (índice 0) y las elegidas en el selector nativo durante la sesión (`EXTRA_ROOTS`). **El navegador nunca envía rutas**, solo el índice (`root`/`dest`). La elección no se recuerda (D-11).
+    - Los POST exigen el tipo exacto `application/json` (no un texto que lo contenga), `0 <= Content-Length <= 64 KB` y, si llega `Origin`, que sea la propia página (CSRF). Amenazas: `documentacion/notas_tecnicas/modelo_amenazas.md`.
+    - `/file` y `/api/download-zip` solo sirven `<carpeta de destino>/<carpeta>/<archivo>` (y `capitulos/`), validando con `safe_folder`/`safe_file`. `/api/delete` exige además que sea una carpeta de transcripciones real (`describe_folder`).
+    - Las carpetas de destino son la de por defecto (índice 0) y las elegidas en el selector nativo durante la sesión (`EXTRA_ROOTS`). **El navegador nunca envía rutas**, solo el índice (`root`/`dest`/`save_dest_root`). Desde Ajustes se puede guardar una carpeta elegida en el selector nativo como destino fijo en `config.json` (D-15).
     - Solo se sirven las páginas de `STATIC`. Sin dependencias adicionales.
 12. **Configuración:** valores por defecto < `programa/config.json` < opciones de consola. Claves desconocidas = error claro.
 13. **Pruebas de la interfaz:** cualquier cambio en las rutas de archivos o carpetas de destino de `interfaz.py` lleva su prueba en `programa/tests/test_interfaz.py`.
@@ -107,9 +111,10 @@ Mapa por funcionalidad y tests: `documentacion/notas_tecnicas/mapa_codigo.md`.
 
 ## Decisiones que no debes revertir sin consultar
 En `documentacion/estado_del_proyecto/DECISIONES.md`:
-- **D-02 a D-06:** sin Whisper, un vídeo por uso, sin integración con Claude/MCP, Markdown y limpieza opcionales.
-- **D-09 a D-11:** raíz mínima con el código en `programa/`, lanzador único con servidor oculto y autocierre, y destino elegido solo con el selector nativo.
-- **D-12 a D-14:** `.exe` portable publicado en Releases (además del `.bat`), ficheros grandes justificados, licencia MIT y nombre «Transcriptor de vídeos» sin marcas de terceros.
+- **D-02 a D-06:** sin Whisper, sin integración con Claude/MCP, Markdown y limpieza opcionales (D-03 actualizada por D-17 para cola rápida de hasta 20 enlaces en web, sin canales ni `yt-dlp`).
+- **D-09 a D-11:** raíz mínima con el código en `programa/`, lanzador único con servidor oculto y autocierre, y destino elegido solo con el selector nativo (D-11 actualizada por D-15 para poder fijarlo desde Ajustes sin enviar rutas).
+- **D-12 a D-14:** `.exe` portable publicado en Releases (además del `.bat`), ficheros grandes justificados (máx. ~650 líneas), licencia MIT y nombre «Transcriptor de vídeos» sin marcas de terceros.
+- **D-15 a D-18:** Ajustes persistentes en la web, selector opcional de idioma/traducción, cola rápida cancelable de hasta 20 enlaces, exportación `.docx` sin dependencias y empaquetado multiplataforma (Windows, macOS y Linux).
 
 ## Local
 Si existe `CLAUDE.local.md`, léelo (rutas y datos de esta máquina; no se versiona).
