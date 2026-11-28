@@ -1,11 +1,11 @@
 # Estado actual — Transcriptor de vídeos (para YouTube)
 
 > Última actualización: 2026-11-28 (sesión «preparación de la v1.0.0 para publicar»)
-> Repositorio Git local, rama `main`, con todo confirmado en commits. **Aún no hay repositorio remoto ni se ha publicado nada.**
+> Repositorio público: https://github.com/AlvaroLofra/YouTube-Transcript-Extractor (rama `main`). **v1.0.0 publicada en Releases el 2026-11-28.**
 
 ## 1. Dónde estamos
 
-La **v1.0.0** está lista para publicarse en GitHub:
+La **v1.0.0** está publicada en GitHub. Enlace fijo de descarga (siempre la última versión): https://github.com/AlvaroLofra/YouTube-Transcript-Extractor/releases/latest/download/Transcriptor-windows.zip
 - **Dos formas de uso:**
   - `Transcriptor.exe` portable (sin Python, sin consola, con icono y versión), distribuido como `.zip` con su SHA-256;
   - `Transcribir video de YouTube.bat` para quien descarga el código.
@@ -14,7 +14,7 @@ La **v1.0.0** está lista para publicarse en GitHub:
   - 73 tests (70 sin red y 3 con YouTube real);
   - ruff limpio y pip-audit sin vulnerabilidades;
   - revisión de código completa con los 10 hallazgos corregidos, entre ellos un fallo de seguridad (CSRF) y otro del lanzador con proxy.
-- **Automatización preparada:** pruebas en cada cambio, publicación del `.exe` al crear la etiqueta `vX.Y.Z`, y Dependabot.
+- **Automatización funcionando:** las pruebas pasan en GitHub con Python 3.11, 3.12 y 3.14; la publicación del `.exe` al crear la etiqueta `vX.Y.Z` funcionó con la v1.0.0; Dependabot ya abrió sus primeras PR.
 
 ## 2. Comprobado
 
@@ -29,11 +29,11 @@ La **v1.0.0** está lista para publicarse en GitHub:
   - «Cerrar programa» termina el proceso y borra `.puerto`;
   - Propiedades → Detalles muestra el nombre, la versión 1.0.0 y la licencia MIT.
 - [x] **Accesibilidad**, revisada en el navegador integrado, en modo claro y oscuro: sin texto por debajo del contraste WCAG AA, ningún control sin nombre accesible, ninguna imagen sin `alt`, y pestañas manejables con las flechas.
-- [x] Los tres YAML de `.github/` son sintácticamente válidos.
+- [x] **En GitHub:** `pruebas.yml` pasa en Python 3.11, 3.12 y 3.14. `publicar.yml` compiló el `.exe`, superó la prueba de humo y publicó los `.zip` y sus `.sha256`.
+- [x] El enlace fijo descarga el `.zip`, y su SHA-256 coincide con el publicado. Contiene `Transcriptor.exe`, `LEEME.txt`, `LICENSE.txt` y `config.ejemplo.json`.
 
 ## 3. No comprobado
 
-- **Los workflows en GitHub:** no hay repositorio remoto. La primera ejecución real dirá si `pruebas.yml` pasa en Python 3.11 y 3.14 (aquí solo se probó la 3.12) y si `publicar.yml` publica bien.
 - **El `.exe` en un PC sin Python** y el aviso de SmartScreen en otro equipo. La compilación en GitHub (máquina limpia) lo cubre en parte.
 - **Lighthouse:** no está disponible en el navegador integrado. La accesibilidad se revisó con comprobaciones propias (contraste, nombres, teclado).
 - **Firefox:** no probado.
@@ -41,9 +41,11 @@ La **v1.0.0** está lista para publicarse en GitHub:
 
 ## 4. Siguiente paso
 
-1. **Antes del primer `push`:** reescribir el autor de los commits para no publicar el correo personal ni el nombre del equipo. Hace falta el nombre o alias y el correo anónimo de GitHub que quieras mostrar.
-2. Crear el repositorio en GitHub, subir `main` y comprobar que `pruebas.yml` pasa.
-3. Crear la etiqueta `v1.0.0` y comprobar que `publicar.yml` sube el `.zip` a Releases.
+1. **Revisar las PR de Dependabot** (`youtube-transcript-api` 1.2.5, `actions/checkout` y `actions/setup-python`):
+   fusionarlas si sus pruebas pasan. Para la librería, comprobar antes los tests `live`.
+2. Cancelar en *Actions* la primera ejecución de «Pruebas», que se quedó colgada por un test que abría el selector
+   real (ya corregido). Si no, se cancela sola a las 6 horas.
+3. Opcional: página de presentación con GitHub Pages, usando el mismo enlace fijo de descarga.
 
 ## 5. Futuras mejoras pendientes
 

@@ -45,6 +45,11 @@ Más tarde preguntó por migrar a Rust y pidió revisar todo el código. Aprobó
 ## No comprobado
 - Workflows en GitHub (no hay remoto), Python 3.11 y 3.14, el `.exe` en un PC sin Python, Lighthouse y Firefox.
 
+## Publicación (misma sesión)
+- Se reescribió el autor de los commits: `AlvaroLofra` con el correo anónimo de GitHub. Se comprobó que el árbol es idéntico y que no quedan datos personales.
+- Enlace fijo de descarga: `build_exe.py` genera también `Transcriptor-windows.zip`, y `…/releases/latest/download/Transcriptor-windows.zip` aparece en el README.
+- La primera CI se colgó: un test nuevo abría el selector de carpetas real. Se corrigió, se añadió una fixture automática que prohíbe ventanas reales en los tests y se puso `timeout-minutes: 20` en los workflows.
+- Las pruebas pasan en GitHub (Python 3.11, 3.12 y 3.14). La etiqueta `v1.0.0` publicó el `.zip`, y la descarga coincide con su SHA-256.
+
 ## Pendiente
-- Reescribir el autor de los commits antes del primer `push`, con los datos que elija el usuario.
-- Crear el repositorio, subir `main` y publicar `v1.0.0`.
+- Revisar las PR de Dependabot y cancelar la ejecución colgada (ver `ESTADO_ACTUAL.md`).
