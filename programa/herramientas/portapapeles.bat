@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 > nul
-title Extractor de Transcripciones - Desde el portapapeles
+title Transcriptor de vídeos - Desde el portapapeles
 rem Transcribe directamente el enlace copiado en el portapapeles, por consola.
 cd /d "%~dp0.."
 

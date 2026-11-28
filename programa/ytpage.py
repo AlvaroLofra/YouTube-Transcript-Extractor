@@ -3,10 +3,12 @@ Lectura de la página pública de YouTube (sin API key): capítulos, metadatos, 
 Nunca lanza excepciones por fallos de red o de formato: devuelve vacío y avisos.
 """
 
+import contextlib
+import contextvars
 import json
 import re
 import urllib.request
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 WATCH_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
@@ -14,28 +16,43 @@ WATCH_HEADERS = {
     "Cookie": "CONSENT=YES+1; SOCS=CAI",  # evita la pantalla de consentimiento europea
 }
 
-_proxy_url: Optional[str] = None
+_UNSET = object()
+_default_proxy: Optional[str] = None
+_proxy_ctx: contextvars.ContextVar[Any] = contextvars.ContextVar("ytpage_proxy", default=_UNSET)
 
 
 def set_proxy(url: Optional[str]) -> None:
-    """Proxy HTTP/HTTPS/SOCKS para todas las peticiones propias (None o '' lo desactiva)."""
-    global _proxy_url
-    _proxy_url = url or None
+    """Proxy HTTP/HTTPS/SOCKS por defecto para las peticiones propias (None o '' lo desactiva)."""
+    global _default_proxy
+    _default_proxy = url or None
+    _proxy_ctx.set(_UNSET)
 
 
 def get_proxy() -> Optional[str]:
-    return _proxy_url
+    val = _proxy_ctx.get()
+    return _default_proxy if val is _UNSET else val
+
+
+@contextlib.contextmanager
+def proxy_context(url: Optional[str]) -> Iterator[None]:
+    """Aplica un proxy solo en el hilo/contexto actual sin interferir con otras peticiones concurrentes."""
+    token = _proxy_ctx.set(url or None)
+    try:
+        yield
+    finally:
+        _proxy_ctx.reset(token)
 
 
 def open_url(req: urllib.request.Request, timeout: float = 20):
-    if _proxy_url:
-        proxy_lower = _proxy_url.lower()
+    proxy_url = get_proxy()
+    if proxy_url:
+        proxy_lower = proxy_url.lower()
         if proxy_lower.startswith(("socks4://", "socks4a://", "socks5://", "socks5h://")):
             try:
                 import socks
                 import sockshandler
                 from urllib.parse import urlparse
-                parsed = urlparse(_proxy_url)
+                parsed = urlparse(proxy_url)
                 proxy_type = socks.PROXY_TYPE_SOCKS4 if "socks4" in parsed.scheme else socks.PROXY_TYPE_SOCKS5
                 rdns = parsed.scheme in ("socks5h", "socks4a", "socks5")
                 handler = sockshandler.SocksiPyHandler(
@@ -51,7 +68,7 @@ def open_url(req: urllib.request.Request, timeout: float = 20):
             except ImportError:
                 raise RuntimeError("Se especificó un proxy SOCKS pero 'PySocks' no está instalado. "
                                    "Instálalo con: pip install PySocks")
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": _proxy_url, "https": _proxy_url}))
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
         return opener.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)
 

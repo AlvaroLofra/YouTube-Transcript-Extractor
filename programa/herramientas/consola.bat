@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 > nul
-title Extractor de Transcripciones de YouTube - Consola
+title Transcriptor de vídeos (para YouTube) - Consola
 rem Modo consola (interactivo). Lo normal es usar "Transcribir video de YouTube.bat" en la carpeta principal.
 cd /d "%~dp0.."
 

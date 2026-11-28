@@ -15,9 +15,13 @@ Módulos: ytpage.py (página de YouTube) · formatos.py (formatos de salida) · 
 · interfaz.py + biblioteca.py (web local) · lanzador.py (arranque para el usuario final).
 """
 
-import sys
-import re
+import concurrent.futures
 import json
+import os
+import re
+import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import List, Dict, Tuple, Optional, Any, Iterable, Callable
@@ -47,6 +51,19 @@ from ytpage import (  # noqa: F401  (re-exportados: API pública del proyecto)
     set_proxy,
     get_proxy,
 )
+import guardado
+from guardado import (  # noqa: F401  (re-exportados: API pública del proyecto)
+    OUTPUT_SUFFIXES,
+    _WIN_SAFE_PATH,
+    _fit_path_lengths,
+    _folder_videos,
+    _read_head,
+    _remove_previous_outputs,
+    _resolve_folder,
+    already_extracted,
+    build_names,
+    find_extracted,
+)
 from formatos import (  # noqa: F401
     sanitize_filename,
     format_timestamp,
@@ -65,7 +82,7 @@ APP_ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).r
 PROJECT_ROOT = APP_ROOT if FROZEN else APP_ROOT.parent
 CONFIG_PATH = APP_ROOT / "config.json"
 DEFAULT_OUT_DIR = PROJECT_ROOT / "transcripciones"
-VALID_FORMATS = ("md", "srt", "vtt", "json", "capitulos", "descripcion")
+VALID_FORMATS = ("md", "docx", "srt", "vtt", "json", "capitulos", "descripcion")
 PROGRESS_STEPS = ("Leyendo datos del vídeo", "Descargando la transcripción", "Buscando capítulos", "Guardando archivos")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
@@ -79,6 +96,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "delay": 0.0,                                  # segundos entre vídeos en modo lote
     "proxy": None,                                 # http://usuario:clave@host:puerto
     "output_dir": None,
+    "check_updates": True,                         # aviso discreto si hay versión nueva en Releases
 }
 
 
@@ -95,10 +113,48 @@ def normalize_formats(formats: Optional[Iterable[str]]) -> List[str]:
     return chosen
 
 
+_WRITABLE_DIRS: Dict[str, bool] = {}
+
+
+def fallback_config_path() -> Path:
+    """config.json en la carpeta del usuario, para cuando la del programa es de solo lectura."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Transcriptor" / "config.json"
+    return Path.home() / ".config" / "transcriptor" / "config.json"
+
+
+def dir_is_writable(folder: Path) -> bool:
+    """Si se puede escribir en `folder` (se comprueba una vez por carpeta y sesión)."""
+    key = str(Path(folder).resolve())
+    if key not in _WRITABLE_DIRS:
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            probe = Path(folder) / ".cfg_probe"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            _WRITABLE_DIRS[key] = True
+        except OSError:
+            _WRITABLE_DIRS[key] = False
+    return _WRITABLE_DIRS[key]
+
+
+def user_config_path() -> Path:
+    """Dónde se guardan los Ajustes de la web: junto al programa o, si es de solo lectura, en la del usuario."""
+    return CONFIG_PATH if dir_is_writable(CONFIG_PATH.parent) else fallback_config_path()
+
+
+def _resolve_config_path(path: Optional[Path] = None) -> Path:
+    """El mismo archivo en el que guarda la web; si aún no existe, el config.json junto al programa."""
+    if path:
+        return Path(path)
+    target = user_config_path()
+    return target if target.is_file() else CONFIG_PATH
+
+
 def load_config(path: Optional[Path] = None) -> Dict[str, Any]:
     """Valores por defecto + config.json (si existe). Las claves que empiezan por '_' son comentarios."""
     cfg = dict(DEFAULT_CONFIG)
-    p = Path(path) if path else CONFIG_PATH
+    p = _resolve_config_path(path)
     if p.is_file():
         try:
             user = json.loads(p.read_text(encoding="utf-8"))
@@ -119,7 +175,7 @@ def load_config(path: Optional[Path] = None) -> Dict[str, Any]:
 _YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
 _ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
 # Tras el ID no puede seguir otro carácter válido de ID: así un ID con letras de más no se recorta en silencio
-_URL_ID_RE = re.compile(r"(?:[?&]v=|^/v/|^/embed/|^/shorts/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+_URL_ID_RE = re.compile(r"(?:[?&]v=|^/v/|^/embed/|^/shorts/|^/live/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
 _SHORT_ID_RE = re.compile(r"^/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")      # youtu.be/<ID>
 
 
@@ -260,6 +316,31 @@ def _list_transcripts(video_id: str, retries: int = 3) -> Tuple[Any, List[Any]]:
     return transcript_list, available
 
 
+_TRACKS_CACHE: Dict[Tuple[str, Optional[str]], Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+def _tracks_from_available(available: List[Any]) -> List[Dict[str, Any]]:
+    return [
+        {
+            "code": t.language_code,
+            "language": t.language,
+            "is_generated": bool(t.is_generated),
+            "is_translatable": bool(getattr(t, "is_translatable", False)),
+            "label": describe_transcript(t),
+        }
+        for t in available
+    ]
+
+
+def list_transcript_tracks(video_id: str, retries: int = 3) -> List[Dict[str, Any]]:
+    """Lista las pistas de subtítulos disponibles del vídeo para el selector opcional. No lanza excepciones."""
+    try:
+        _, available = _list_transcripts(video_id, retries)
+    except RuntimeError:
+        return []
+    return _tracks_from_available(available)
+
+
 def original_transcript_info(video_id: str, retries: int = 3) -> Dict[str, Any]:
     """Para la vista previa: qué pista se usaría (idioma original), sin descargar el texto. No lanza excepciones."""
     try:
@@ -267,99 +348,13 @@ def original_transcript_info(video_id: str, retries: int = 3) -> Dict[str, Any]:
     except RuntimeError as e:
         return {"ok": False, "error": str(e)}
     chosen = pick_original_transcript(available)
+    key = (video_id, get_proxy())
+    with _PREVIEW_CACHE_LOCK:
+        _TRACKS_CACHE[key] = (time.monotonic(), _tracks_from_available(available))
     return {"ok": True, "lang_desc": describe_transcript(chosen), "lang_code": chosen.language_code}
 
 
-# ---------------------------------------------------------------- nombres y guardado
-
-def build_names(metadata: Dict[str, Any], video_id: str, folder_pattern: str, filename_pattern: str) -> Tuple[str, str]:
-    """Nombre de carpeta y de archivo base según los patrones ({title} {channel} {date} {id})."""
-    tokens = {
-        "title": sanitize_filename(metadata["title"], 70),
-        "channel": sanitize_filename(metadata["author"], 30),
-        "date": metadata.get("upload_date") or "sin-fecha",
-        "id": video_id,
-    }
-
-    def render(pattern: str) -> str:
-        try:
-            return pattern.format(**tokens)
-        except (KeyError, IndexError, ValueError):
-            raise ValueError(f"Patrón no válido '{pattern}': usa {{title}}, {{channel}}, {{date}} e {{id}}.")
-
-    # Windows no admite punto o espacio al final de un nombre de carpeta
-    folder = sanitize_filename(render(folder_pattern), 100).rstrip(". ") or video_id
-    base = sanitize_filename(render(filename_pattern), 150).rstrip(". ") or video_id
-    return folder, base
-
-
-def _folder_videos(folder: Path) -> List[str]:
-    """Cabeceras de las transcripciones guardadas en una carpeta (para saber de qué vídeo son)."""
-    heads = []
-    for f in folder.glob("*_CON_TIEMPOS.txt"):
-        try:
-            heads.append(f.read_text(encoding="utf-8")[:1200])
-        except OSError:
-            pass
-    return heads
-
-
-def find_extracted(output_dir: Path, video_id: str) -> Optional[Path]:
-    """Carpeta donde ya se guardó este vídeo dentro de output_dir, o None."""
-    output_dir = Path(output_dir)
-    if not output_dir.is_dir():
-        return None
-    needle = f"v={video_id}\n"
-    for sub in output_dir.iterdir():
-        if sub.is_dir() and any(needle in h for h in _folder_videos(sub)):
-            return sub
-    return None
-
-
-def already_extracted(output_dir: Path, video_id: str) -> bool:
-    return find_extracted(output_dir, video_id) is not None
-
-
-# Archivos que genera el programa: base + sufijo (el orden no importa). Los de capítulo, "NN - título.txt".
-OUTPUT_SUFFIXES = ("_CON_TIEMPOS.txt", "_SIN_TIEMPOS.txt", "_DATOS.json", "_DESCRIPCION.txt", ".md", ".srt", ".vtt")
-_CHAPTER_FILE_RE = re.compile(r"^\d{2,} - .+\.txt$")
-
-
-def _remove_previous_outputs(folder: Path, video_id: str) -> None:
-    """
-    Al transcribir otra vez un vídeo, borra lo que se guardó la vez anterior (también capitulos/), para que
-    no se mezclen versiones. Solo toca archivos con los nombres que genera el programa para ESE vídeo.
-    """
-    bases = []
-    for f in folder.glob("*_CON_TIEMPOS.txt"):
-        try:
-            if f"v={video_id}\n" in f.read_text(encoding="utf-8")[:1200]:
-                bases.append(f.name[:-len("_CON_TIEMPOS.txt")])
-        except OSError:
-            pass
-    if not bases:
-        return
-    for base in bases:
-        for suffix in OUTPUT_SUFFIXES:
-            (folder / (base + suffix)).unlink(missing_ok=True)
-    chapters_dir = folder / "capitulos"
-    if chapters_dir.is_dir():
-        for f in chapters_dir.iterdir():
-            if f.is_file() and _CHAPTER_FILE_RE.match(f.name):
-                f.unlink()
-        if not any(chapters_dir.iterdir()):
-            chapters_dir.rmdir()
-
-
-def _resolve_folder(output_dir: Path, folder_name: str, video_id: str) -> Path:
-    """Si ya existe una carpeta con ese nombre con transcripciones de OTRO vídeo, añade el ID."""
-    folder = output_dir / folder_name
-    if folder.is_dir():
-        heads = _folder_videos(folder)
-        if heads and not any(f"v={video_id}\n" in h for h in heads):
-            return output_dir / f"{folder_name} ({video_id})"
-    return folder
-
+# ---------------------------------------------------------------- nombres y guardado (delegados en guardado.py)
 
 def save_outputs(
     video_id: str,
@@ -375,58 +370,53 @@ def save_outputs(
     filename_pattern: str = "[{channel}] {title}_{id}",
     description: str = "",
 ) -> Tuple[Path, Dict[str, Path], List[str]]:
-    """
-    Guarda todo en una carpeta propia del vídeo. `raw_snippets` va al JSON; `snippets` (limpios o no)
-    a los demás formatos. Devuelve (carpeta, archivos, nombres de los archivos por capítulo).
-    Si el vídeo ya estaba guardado en output_dir, se reutiliza su carpeta y se sustituyen sus archivos.
-    """
-    formats = set(normalize_formats(formats))
-    folder_name, base = build_names(metadata, video_id, folder_pattern, filename_pattern)
-    folder = find_extracted(output_dir, video_id) or _resolve_folder(output_dir, folder_name, video_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    _remove_previous_outputs(folder, video_id)
+    """Guarda todos los formatos solicitados en una carpeta propia del vídeo."""
+    return guardado.save_outputs(
+        video_id=video_id, metadata=metadata, raw_snippets=raw_snippets, snippets=snippets,
+        lang_desc=lang_desc, lang_code=lang_code, chapters=chapters, output_dir=output_dir,
+        formats=formats, folder_pattern=folder_pattern, filename_pattern=filename_pattern,
+        description=description, normalize_fn=normalize_formats,
+    )
 
-    def write(name: str, content: str) -> Path:
-        path = folder / name
-        path.write_text(content, encoding="utf-8")
-        return path
 
-    with_times, without_times = build_text_versions(snippets, metadata, video_id, lang_desc, chapters)
-    files = {
-        "con_tiempos": write(f"{base}_CON_TIEMPOS.txt", with_times),
-        "sin_tiempos": write(f"{base}_SIN_TIEMPOS.txt", without_times),
-    }
-    if "md" in formats:
-        files["md"] = write(f"{base}.md", build_markdown(snippets, metadata, video_id, lang_desc, chapters))
-    if "srt" in formats:
-        files["srt"] = write(f"{base}.srt", build_srt(snippets))
-    if "vtt" in formats:
-        files["vtt"] = write(f"{base}.vtt", build_vtt(snippets))
-    if "descripcion" in formats and description:
-        files["descripcion"] = write(f"{base}_DESCRIPCION.txt", description.strip() + "\n")
-    if "json" in formats:
-        files["json"] = write(f"{base}_DATOS.json", json.dumps({
-            "video_id": video_id,
-            "title": metadata["title"],
-            "author": metadata["author"],
-            "url": f"https://www.youtube.com/watch?v={video_id}",
-            "language_code": lang_code,
-            "upload_date": metadata.get("upload_date"),
-            "duration_seconds": metadata.get("duration_seconds"),
-            "views": metadata.get("views"),
-            "total_segments": len(raw_snippets),
-            "chapters": chapters,
-            "snippets": raw_snippets,
-        }, ensure_ascii=False, indent=2))
+_PREVIEW_CACHE: Dict[Tuple[str, Optional[str]], Tuple[float, Dict[str, Any], Dict[str, Any]]] = {}
+_PREVIEW_CACHE_LOCK = threading.Lock()
+_PREVIEW_CACHE_TTL = 300.0  # 5 minutos: evita descargar dos veces la página entre vista previa y transcribir
 
-    chapter_names: List[str] = []
-    if "capitulos" in formats:
-        chapters_dir = folder / "capitulos"
-        chapters_dir.mkdir(exist_ok=True)
-        for name, content in build_chapter_files(snippets, metadata, chapters):
-            (chapters_dir / name).write_text(content, encoding="utf-8")
-            chapter_names.append(name)
-    return folder, files, chapter_names
+
+def clear_preview_cache() -> None:
+    """Vacía la caché en memoria de vistas previas (útil en tests o tras cambiar configuración)."""
+    with _PREVIEW_CACHE_LOCK:
+        _PREVIEW_CACHE.clear()
+        _TRACKS_CACHE.clear()
+
+
+def _cache_get(video_id: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    key = (video_id, get_proxy())
+    now = time.monotonic()
+    with _PREVIEW_CACHE_LOCK:
+        entry = _PREVIEW_CACHE.get(key)
+        if not entry:
+            return None
+        ts, meta, page = entry
+        if now - ts > _PREVIEW_CACHE_TTL:
+            del _PREVIEW_CACHE[key]
+            return None
+        return dict(meta), dict(page, chapters=list(page["chapters"]), warnings=list(page["warnings"]))
+
+
+def _cache_put(video_id: str, metadata: Dict[str, Any], page: Dict[str, Any]) -> None:
+    key = (video_id, get_proxy())
+    now = time.monotonic()
+    with _PREVIEW_CACHE_LOCK:
+        if len(_PREVIEW_CACHE) >= 16:
+            oldest = min(_PREVIEW_CACHE, key=lambda k: _PREVIEW_CACHE[k][0])
+            del _PREVIEW_CACHE[oldest]
+        _PREVIEW_CACHE[key] = (
+            now,
+            dict(metadata),
+            dict(page, chapters=list(page["chapters"]), warnings=list(page["warnings"])),
+        )
 
 
 def process_youtube_video(
@@ -456,7 +446,8 @@ def process_youtube_video(
 
     step(1)
     video_id = extract_video_id(url_or_id)
-    metadata: Dict[str, Any] = dict(get_video_metadata(video_id))
+    cached = _cache_get(video_id)
+    metadata: Dict[str, Any] = dict(cached[0]) if cached else dict(get_video_metadata(video_id))
     step(2)
     warnings: List[str] = []
     lang_desc, lang_code, raw_snippets = fetch_transcript_data(
@@ -464,8 +455,11 @@ def process_youtube_video(
         warnings=warnings)
 
     step(3)
-    page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
-    _merge_page_metadata(metadata, page)
+    if cached:
+        page = cached[1]
+    else:
+        page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
+        _merge_page_metadata(metadata, page)
     chapters = page["chapters"]
 
     snippets = clean_snippets(raw_snippets) if clean else raw_snippets
@@ -510,9 +504,36 @@ def preview_video(url_or_id: str, retries: int = 3) -> Dict[str, Any]:
     Solo lanza ValueError si el enlace no es de YouTube; un vídeo sin subtítulos se indica en `transcript`.
     """
     video_id = extract_video_id(url_or_id)
-    metadata: Dict[str, Any] = dict(get_video_metadata(video_id))
-    page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
+    proxy = get_proxy()
+
+    def _run_with_proxy(fn, *args):
+        with ytpage.proxy_context(proxy):
+            return fn(*args)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        f_meta = pool.submit(_run_with_proxy, get_video_metadata, video_id)
+        f_html = pool.submit(_run_with_proxy, ytpage.fetch_watch_page, video_id)
+        f_sub = pool.submit(_run_with_proxy, original_transcript_info, video_id, retries)
+        metadata: Dict[str, Any] = dict(f_meta.result())
+        page = ytpage.analyze_watch_page(f_html.result())
+        transcript_info = f_sub.result()
+
     _merge_page_metadata(metadata, page)
+    if not page["warnings"]:  # una lectura fallida no se guarda: al transcribir se vuelve a intentar
+        _cache_put(video_id, metadata, page)
+    tracks: List[Dict[str, Any]] = []
+    with _PREVIEW_CACHE_LOCK:
+        t_entry = _TRACKS_CACHE.get((video_id, proxy))
+        if t_entry and time.monotonic() - t_entry[0] <= _PREVIEW_CACHE_TTL:
+            tracks = list(t_entry[1])
+    if not tracks and transcript_info.get("ok"):
+        tracks = [{
+            "code": transcript_info.get("lang_code", ""),
+            "language": transcript_info.get("lang_desc", ""),
+            "is_generated": "[Auto-generada]" in transcript_info.get("lang_desc", ""),
+            "is_translatable": True,
+            "label": transcript_info.get("lang_desc", ""),
+        }]
     return {
         "video_id": video_id,
         "title": metadata["title"],
@@ -521,7 +542,8 @@ def preview_video(url_or_id: str, retries: int = 3) -> Dict[str, Any]:
         "duration_seconds": metadata["duration_seconds"],
         "views": metadata["views"],
         "chapters": page["chapters"],
-        "transcript": original_transcript_info(video_id, retries),
+        "transcript": transcript_info,
+        "tracks": tracks,
         "warnings": page["warnings"],
     }
 

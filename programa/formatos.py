@@ -123,23 +123,32 @@ def reading_sections(sections: List[Section]) -> List[Section]:
 
 def group_paragraphs(snippets: List[Snippet]) -> List[Tuple[float, str]]:
     """
-    Agrupa frases en párrafos por pausas (> 2.8 s) o longitud. Devuelve (inicio, texto).
+    Agrupa frases en párrafos por pausas (> 2.8 s), longitud tras puntuación (> 45 palabras)
+    o cortes suaves en subtítulos automáticos sin puntuación (pausa > 1.5 s con >= 60 palabras
+    o tope de 120 palabras). Devuelve (inicio, texto).
     """
     paragraphs: List[Tuple[float, str]] = []
     current: List[str] = []
     current_start = 0.0
+    word_count = 0
     last_end = snippets[0]["start"] if snippets else 0.0
 
     for s in snippets:
         pause = s["start"] - last_end
-        word_count = sum(len(line.split()) for line in current)
-        if current and (pause > 2.8 or (word_count > 45 and current[-1].endswith((".", "?", "!")))):
+        should_break = (
+            pause > 2.8
+            or (word_count > 45 and current[-1].endswith((".", "?", "!")))
+            or (word_count >= 60 and pause > 1.5)
+            or word_count >= 120
+        ) if current else False
+        if should_break:
             paragraphs.append((current_start, " ".join(current)))
-            current, current_start = [s["text"]], s["start"]
+            current, current_start, word_count = [s["text"]], s["start"], len(s["text"].split())
         else:
             if not current:
                 current_start = s["start"]
             current.append(s["text"])
+            word_count += len(s["text"].split())
         last_end = s["start"] + s["duration"]
 
     if current:

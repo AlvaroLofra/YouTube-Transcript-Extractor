@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 > nul
-title Extractor de Transcripciones de YouTube
+title Transcriptor de vídeos (para YouTube)
 cd /d "%~dp0programa"
 
 python --version > nul 2>&1

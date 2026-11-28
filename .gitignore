@@ -23,3 +23,9 @@ transcripciones/
 # Generados al usar el lanzador (programa/)
 registro.log
 .puerto
+
+# Temporales del lanzador y de los Ajustes
+.arranque.lock
+.write_probe
+.cfg_probe
+config.json.tmp

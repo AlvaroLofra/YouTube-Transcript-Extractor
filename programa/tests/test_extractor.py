@@ -12,6 +12,7 @@ from extractor import (
     pick_original_transcript,
     fetch_transcript_data,
 )
+from guardado import _fit_path_lengths, build_names
 
 
 def test_extract_video_id():
@@ -138,9 +139,13 @@ def test_live_extraction_smoke(tmp_path):
     assert "Rick Astley" in result["author"]
     assert result["total_snippets"] > 0
 
-    # Cada vídeo va en su propia carpeta con el título como nombre
+    # Cada vídeo va en su propia carpeta con el título como nombre (recortado si la ruta sería demasiado larga
+    # para Windows: la carpeta temporal de pytest ya es larga, así que se calcula igual que al guardar)
     assert result["folder"].parent == tmp_path
-    assert result["folder"].name == sanitize_filename(result["title"], max_length=70).rstrip(". ")
+    folder_name, base = build_names(result, result["video_id"], "{title}", "[{channel}] {title}_{id}")
+    expected_folder, _ = _fit_path_lengths(tmp_path, folder_name, base, result["video_id"])
+    assert result["folder"].name == expected_folder
+    assert expected_folder.startswith(sanitize_filename(result["title"], max_length=70)[:10])
     for key in ("con_tiempos", "sin_tiempos", "json"):
         assert result["files"][key].parent == result["folder"]
         assert result["files"][key].exists()

@@ -81,7 +81,8 @@ def q(path, **kw):
 
 def test_pages_are_served(server):
     for path, marker in (("/", b"Transcriptor de v"), ("/lector", b"Lector"),
-                         ("/static/estilo.css", b"--red:"), ("/static/comun.js", b"/api/ping")):
+                         ("/static/estilo.css", b"--red:"), ("/static/comun.js", b"/api/ping"),
+                         ("/static/index.js", b"/api/extract"), ("/static/paneles.js", b"/api/settings")):
         status, data, _ = call(server, path)
         assert status == 200 and marker in data
     assert call(server, "/web/index.html")[0] == 404 and call(server, "/interfaz.py")[0] == 404
@@ -388,3 +389,249 @@ def test_exe_mode_runs_the_interface_in_process(tmp_path, monkeypatch):
     assert lanzador.run_in_process() == 1
     assert "registro.log" in seen["box"]
     assert "puerto ocupado" in (tmp_path / "registro.log").read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ mejoras v1.1 / v1.2 (interfaz)
+
+def test_lector_html_has_no_broken_css_classes(server):
+    status, data, _ = call(server, "/lector")
+    html = data.decode("utf-8")
+    assert status == 200
+    assert 'class="sec"' not in html and "var(--accent)" not in html
+    assert 'rel = \'noopener\'' in html or 'rel:\'noopener\'' in html
+
+
+def test_content_length_limits_are_enforced(server):
+    assert call(server, "/api/shutdown", {}, headers={"Content-Length": "-5"})[0] == 400
+    big_url = "x" * (interfaz.MAX_BODY_BYTES + 100)
+    assert call(server, "/api/extract", {"url": big_url})[0] == 413
+
+
+def test_settings_endpoint_persists_and_blocks_raw_paths(server, tmp_path, monkeypatch):
+    import destinos
+
+    cfg_file = tmp_path / "config.json"
+    otra = tmp_path / "destino_fijo"
+    otra.mkdir()
+    monkeypatch.setattr(extractor, "CONFIG_PATH", cfg_file)
+    monkeypatch.setattr(interfaz, "load_config", lambda: extractor.load_config(cfg_file))
+    monkeypatch.setattr(interfaz, "out_dir", lambda: (
+        (tmp_path / "salida").resolve()
+        if not extractor.load_config(cfg_file).get("output_dir")
+        else tmp_path.joinpath(extractor.load_config(cfg_file)["output_dir"]).resolve()
+    ))
+    monkeypatch.setattr(interfaz, "choose_folder_dialog", lambda initial: str(otra))
+
+    # Rechaza ruta arbitraria enviada desde el navegador
+    assert jcall(server, "/api/settings", {"output_dir": str(otra)})[0] == 400
+    # Rechaza proxy con esquema inválido
+    assert jcall(server, "/api/settings", {"proxy": "ftp://malo:21"})[0] == 400
+    # Elige carpeta vía selector nativo y la fija por índice
+    _, chosen = jcall(server, "/api/choose-folder", {})
+    status, saved = jcall(server, "/api/settings", {
+        "formats": ["md", "docx"], "clean": True, "check_updates": False,
+        "proxy": "http://127.0.0.1:8080", "save_dest_root": chosen["dest"],
+    })
+    assert status == 200 and saved["formats"] == ["md", "docx"] and saved["clean"] is True
+    assert saved["proxy_configured"] is True and saved["check_updates"] is False
+    assert saved["is_custom_default_dest"] is True and saved["dest_path"] == str(otra.resolve())
+    assert destinos.writable_config_path(cfg_file) == cfg_file
+
+    # Restaurar carpeta por defecto y quitar proxy
+    status, reset = jcall(server, "/api/settings", {"reset_dest": True, "proxy": ""})
+    assert status == 200 and reset["is_custom_default_dest"] is False and reset["proxy_configured"] is False
+
+
+def test_settings_read_only_program_folder_saves_and_reads_same_file(tmp_path, monkeypatch):
+    """Carpeta del programa de solo lectura: los Ajustes van a la del usuario, parten del config.json
+    existente y load_config() los lee de ahí (antes se guardaban en un sitio y se leían de otro)."""
+    from pathlib import Path
+
+    import destinos
+
+    prog, user = tmp_path / "programa", tmp_path / "usuario" / "config.json"
+    prog.mkdir()
+    (prog / "config.json").write_text(json.dumps({"formats": ["md"]}), encoding="utf-8")
+    monkeypatch.setattr(extractor, "CONFIG_PATH", prog / "config.json")
+    monkeypatch.setattr(extractor, "fallback_config_path", lambda: user)
+    monkeypatch.setattr(extractor, "dir_is_writable", lambda folder: Path(folder) != prog)
+
+    saved = destinos.save_user_config({"clean": True})
+    assert user.is_file() and saved["clean"] is True and saved["formats"] == ["md"]
+    cfg = extractor.load_config()
+    assert cfg["clean"] is True and cfg["formats"] == ["md"]
+    assert json.loads((prog / "config.json").read_text(encoding="utf-8")) == {"formats": ["md"]}
+
+
+def test_settings_invalid_config_is_not_written(tmp_path, monkeypatch):
+    import destinos
+
+    cfg_file = tmp_path / "config.json"
+    cfg_file.write_text('{"clave_rara": 1}', encoding="utf-8")
+    monkeypatch.setattr(extractor, "CONFIG_PATH", cfg_file)
+    with pytest.raises(ValueError):
+        destinos.save_user_config({"clean": True})
+    assert cfg_file.read_text(encoding="utf-8") == '{"clave_rara": 1}'
+    assert not (tmp_path / "config.json.tmp").exists()
+
+
+def test_delete_endpoint_removes_only_valid_transcription_folders(server, tmp_path, monkeypatch):
+    import destinos
+
+    monkeypatch.setattr(destinos, "_send_to_recycle_bin_win", lambda p: False)
+    _, d = extract(server)
+    target = tmp_path / "salida" / d["folder"]
+    assert target.is_dir()
+
+    # Una carpeta ajena sin transcripciones NO se borra
+    ajena = tmp_path / "salida" / "carpeta_ajena"
+    ajena.mkdir()
+    (ajena / "documento.txt").write_text("importante", encoding="utf-8")
+    assert jcall(server, "/api/delete", {"folder": "carpeta_ajena", "root": 0})[0] == 404
+    assert ajena.is_dir()
+    assert jcall(server, "/api/delete", {"folder": "..", "root": 0})[0] == 404
+
+    # Una carpeta de transcripción válida sí se borra
+    status, res = jcall(server, "/api/delete", {"folder": d["folder"], "root": 0})
+    assert status == 200 and res["ok"] is True and not target.exists()
+
+
+def test_download_zip_and_docx_serving(server):
+    import io
+    import zipfile
+
+    _, d = extract(server, formats=["docx", "capitulos"])
+    assert "docx" in d["files"]
+
+    status, docx_bytes, ctype = call(server, q("/file", folder=d["folder"], name=d["files"]["docx"]))
+    assert status == 200 and "wordprocessingml" in ctype and docx_bytes[:2] == b"PK"
+
+    status, zbytes, ztype = call(server, q("/api/download-zip", folder=d["folder"], root=0))
+    assert status == 200 and ztype == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+        joined = "\n".join(zf.namelist())
+        assert "_CON_TIEMPOS.txt" in joined and ".docx" in joined and "capitulos/" in joined
+
+    assert call(server, q("/api/download-zip", folder="..", root=0))[0] == 404
+    assert call(server, q("/api/download-zip", folder=d["folder"], root=9))[0] == 404
+
+
+def test_reader_includes_timed_sections_with_links(server):
+    _, d = extract(server)
+    status, doc = jcall(server, "/api/doc?folder=" + urllib.parse.quote(d["folder"]))
+    assert status == 200 and "timed_sections" in doc
+    assert [s["title"] for s in doc["timed_sections"]] == ["Intro", "Enlaces", "Imágenes"]
+    first_line = doc["timed_sections"][1]["lines"][0]
+    assert first_line["time"] == "00:20" and first_line["url"].endswith("?t=20")
+
+
+def test_check_update_endpoint_handles_newer_current_and_offline(server, monkeypatch):
+    import destinos
+    import ytpage
+
+    class _Resp:
+        def __init__(self, payload):
+            self._data = json.dumps(payload).encode("utf-8")
+
+        def read(self):
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(ytpage, "open_url", lambda req, timeout=5: _Resp(
+        {"tag_name": "v9.9.9", "html_url": "https://github.com/example/releases/v9.9.9"}))
+    status, up = jcall(server, "/api/check-update")
+    assert status == 200 and up["ok"] is True and up["has_update"] is True and up["latest"] == "9.9.9"
+    assert up["url"] == destinos.RELEASES_WEB  # enlace ajeno al repositorio: se sustituye por el oficial
+
+    own = destinos.RELEASES_WEB.rsplit("/latest", 1)[0] + "/tag/v9.9.9"
+    monkeypatch.setattr(ytpage, "open_url", lambda req, timeout=5: _Resp({"tag_name": "v9.9.9", "html_url": own}))
+    assert jcall(server, "/api/check-update")[1]["url"] == own
+
+    monkeypatch.setattr(ytpage, "open_url", lambda req, timeout=5: _Resp({"tag_name": "v" + interfaz.__version__}))
+    assert jcall(server, "/api/check-update")[1]["has_update"] is False
+
+    def offline(*a, **k):
+        raise OSError("sin red")
+    monkeypatch.setattr(ytpage, "open_url", offline)
+    status, fail = jcall(server, "/api/check-update")
+    assert status == 200 and fail["ok"] is False
+
+
+def test_preview_returns_tracks_and_extract_accepts_lang_and_translate(server, monkeypatch):
+    seen = {}
+    real = interfaz.process_youtube_video
+
+    def spy(url, base, **kw):
+        seen.update(kw)
+        return real(url, base, **kw)
+
+    monkeypatch.setattr(interfaz, "process_youtube_video", spy)
+    _, p = jcall(server, q("/api/preview", url=VIDEO_ID))
+    assert isinstance(p["tracks"], list) and len(p["tracks"]) >= 1
+
+    assert jcall(server, "/api/extract", {"url": VIDEO_ID, "lang": "bad lang!"})[0] == 400
+    status, _ = extract(server, lang="en", translate="es")
+    assert status == 200 and seen["preferred_languages"] == ["en"] and seen["translate_to"] == "es"
+
+
+def test_batch_extract_queue_skips_existing_handles_errors_and_cancels(server, monkeypatch):
+    assert jcall(server, "/api/extract-batch", {"urls": []})[0] == 400
+    assert jcall(server, "/api/extract-batch", {"urls": ["https://google.com/x"]})[0] == 400
+    assert jcall(server, "/api/extract-batch", {"urls": [VIDEO_ID] * 21})[0] == 400
+
+    # Transcribimos primero VIDEO_ID para comprobar skip_existing
+    extract(server)
+
+    vid_ok = "BBBBBBBBBBB"
+    vid_err = "CCCCCCCCCCC"
+    real = interfaz.process_youtube_video
+
+    def mixed(url, base, **kw):
+        if vid_err in url:
+            raise RuntimeError("Sin subtítulos")
+        return real(url, base, **kw)
+
+    monkeypatch.setattr(interfaz, "process_youtube_video", mixed)
+    status, d = jcall(server, "/api/extract-batch", {"urls": [VIDEO_ID, vid_ok, vid_err], "skip_existing": True})
+    assert status == 202
+    job = wait_job(server, d["job"])
+    assert job["state"] == "done" and job["kind"] == "batch"
+    states = [i["state"] for i in job["items"]]
+    assert states == ["skipped", "done", "error"]
+    assert "Sin subtítulos" in job["items"][2]["error"]
+
+    # Cancelación en mitad de una cola
+    gate = threading.Event()
+
+    def slow_batch(url, base, **kw):
+        gate.wait(5)
+        return real(url, base, **kw)
+
+    monkeypatch.setattr(interfaz, "process_youtube_video", slow_batch)
+    status, d2 = jcall(server, "/api/extract-batch", {"urls": ["DDDDDDDDDDD", "EEEEEEEEEEE"], "skip_existing": False})
+    assert status == 202
+    time.sleep(0.05)
+    assert jcall(server, "/api/job/cancel", {"job": d2["job"]})[0] == 200
+    gate.set()
+    job2 = wait_job(server, d2["job"])
+    assert job2["state"] == "cancelled" and job2["items"][1]["state"] == "cancelled"
+
+
+def test_launcher_runtime_dir_falls_back_when_read_only(tmp_path, monkeypatch):
+    ro = tmp_path / "solo_lectura"
+    ro.mkdir()
+    orig_write = type(ro).write_text
+
+    def fail_ro(self, *a, **k):
+        if self.parent == ro:
+            raise PermissionError("sin permiso")
+        return orig_write(self, *a, **k)
+
+    monkeypatch.setattr(type(ro), "write_text", fail_ro)
+    chosen = lanzador._runtime_dir(ro)
+    assert chosen != ro and chosen.is_dir()

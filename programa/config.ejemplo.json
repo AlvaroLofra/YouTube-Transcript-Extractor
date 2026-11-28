@@ -8,7 +8,7 @@
   "_translate": "Código de idioma al que traducir (solo consola; la interfaz nunca traduce)",
 
   "formats": ["json"],
-  "_formats": "Extras además de los dos .txt: md, srt, vtt, json, capitulos, descripcion",
+  "_formats": "Extras además de los dos .txt: md, docx, srt, vtt, json, capitulos, descripcion",
 
   "clean": false,
   "_clean": "true = quitar [Music], ♪ y >> del texto. false = tal cual lo publica YouTube",
@@ -25,5 +25,8 @@
   "_proxy": "Solo si YouTube bloquea tu IP: \"http://usuario:clave@host:puerto\" o \"socks5://usuario:clave@host:puerto\"",
 
   "output_dir": null,
-  "_output_dir": "null = carpeta transcripciones/ de la carpeta principal del proyecto (la de siempre en la página)"
+  "_output_dir": "null = carpeta transcripciones/ de la carpeta principal del proyecto (la de siempre en la página)",
+
+  "check_updates": true,
+  "_check_updates": "true = comprobar discretamente si hay una versión nueva en GitHub Releases al abrir la interfaz"
 }

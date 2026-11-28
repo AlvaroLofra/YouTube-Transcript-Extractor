@@ -132,7 +132,7 @@ def resolve_config(args: argparse.Namespace) -> Dict[str, Any]:
 
 def interactive_mode(cfg: Dict[str, Any], out_dir: Path):
     print("\n" + "=" * 65)
-    print("   EXTRACTOR DE TRANSCRIPCIONES DE YOUTUBE (Nativo)")
+    print("   TRANSCRIPTOR DE VÍDEOS (PARA YOUTUBE)")
     print("=" * 65)
     print("Extrae la transcripción oficial con y sin marcas de tiempo.\n")
 

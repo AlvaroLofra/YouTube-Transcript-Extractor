@@ -493,3 +493,127 @@ def test_batch_file_with_bom_comments_and_exit_code(offline_video, tmp_path, mon
     out = capsys.readouterr().out
     assert end.value.code == 1                                   # un vídeo falló
     assert "Procesando 2 vídeos" in out and "✓ 'Curso de prueba'" in out
+
+
+# ------------------------------------------------------------------ mejoras v1.1 / v1.2 (sin red)
+
+def test_extract_video_id_supports_live_urls():
+    assert extractor.extract_video_id(f"https://www.youtube.com/live/{VIDEO_ID}") == VIDEO_ID
+    assert extractor.extract_video_id(f"https://youtube.com/live/{VIDEO_ID}?si=abc") == VIDEO_ID
+    with pytest.raises(ValueError):
+        extractor.extract_video_id(f"https://www.youtube.com/live/{VIDEO_ID}extra")
+    with pytest.raises(ValueError):
+        extractor.extract_video_id(f"https://example.com/live/{VIDEO_ID}")
+
+
+def test_long_windows_output_dir_trims_names_safely(offline_video, tmp_path):
+    deep = tmp_path / ("carpeta_muy_larga_" * 6)
+    folder, base = extractor._fit_path_lengths(
+        deep,
+        "Un título de vídeo extremadamente largo que superaría el límite clásico de rutas",
+        f"[UnCanalConNombreLargo] Un título extremadamente largo_{VIDEO_ID}",
+        VIDEO_ID,
+    )
+    max_file = len(str(deep.resolve())) + 1 + len(folder) + 1 + len(base) + len("_CON_TIEMPOS.txt")
+    assert max_file <= extractor._WIN_SAFE_PATH
+    assert base.endswith(f"_{VIDEO_ID}") or base == VIDEO_ID
+
+
+def test_group_paragraphs_breaks_unpunctuated_auto_captions():
+    # 260 palabras seguidas sin puntuación ni pausas largas (típico de subtítulos automáticos)
+    snips = [{"start": i * 2.0, "duration": 2.0, "text": "palabra uno dos tres cuatro cinco seis siete ocho nueve"}
+             for i in range(26)]
+    paras = formatos.group_paragraphs(snips)
+    assert len(paras) >= 2
+    assert all(len(text.split()) <= 130 for _, text in paras)
+
+
+def test_preview_cache_avoids_duplicate_watch_page_fetch(offline_video, tmp_path, monkeypatch):
+    calls = {"page": 0, "meta": 0}
+    orig_page = ytpage.fetch_watch_page
+    orig_meta = extractor.get_video_metadata
+
+    def counted_page(vid):
+        calls["page"] += 1
+        return orig_page(vid)
+
+    def counted_meta(vid):
+        calls["meta"] += 1
+        return orig_meta(vid)
+
+    monkeypatch.setattr(ytpage, "fetch_watch_page", counted_page)
+    monkeypatch.setattr(extractor, "get_video_metadata", counted_meta)
+    extractor.clear_preview_cache()
+
+    extractor.preview_video(VIDEO_ID)
+    extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    assert calls["page"] == 1 and calls["meta"] == 1
+
+    extractor.clear_preview_cache()
+    extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    assert calls["page"] == 2 and calls["meta"] == 2
+
+
+def test_preview_cache_ignores_failed_page_read(offline_video, tmp_path, monkeypatch):
+    """Si la vista previa no pudo leer la página, al transcribir se vuelve a intentar (no se pierden capítulos)."""
+    calls = {"page": 0}
+    orig_page = ytpage.fetch_watch_page
+
+    def flaky_page(vid):
+        calls["page"] += 1
+        return "" if calls["page"] == 1 else orig_page(vid)
+
+    monkeypatch.setattr(ytpage, "fetch_watch_page", flaky_page)
+    extractor.clear_preview_cache()
+    assert extractor.preview_video(VIDEO_ID)["warnings"]
+    res = extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    assert calls["page"] == 2 and res["chapters"]
+    extractor.clear_preview_cache()
+
+
+def test_docx_export_builds_valid_ooxml_with_escaped_xml(offline_video, tmp_path, monkeypatch):
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    monkeypatch.setattr(extractor, "get_video_metadata",
+                        lambda vid: {"title": 'Curso <HTML> & "CSS" \x07🚀', "author": "A & B", "fallback": False})
+    res = extractor.process_youtube_video(VIDEO_ID, tmp_path, formats=["docx"])
+    docx_path = res["files"]["docx"]
+    assert docx_path.exists() and docx_path.suffix == ".docx"
+
+    with zipfile.ZipFile(docx_path, "r") as zf:
+        names = set(zf.namelist())
+        assert {"[Content_Types].xml", "_rels/.rels", "word/styles.xml", "word/document.xml"} <= names
+        xml_bytes = zf.read("word/document.xml")
+    root = ET.fromstring(xml_bytes)  # falla si el XML no está bien formado
+    text = "".join(root.itertext())
+    assert 'Curso <HTML> & "CSS"' in text and "A & B" in text
+    assert "[00:20] Enlaces" in text and "Ahora los enlaces." in text
+
+
+def test_accent_insensitive_search_in_library(offline_video, tmp_path):
+    import biblioteca
+
+    extractor.process_youtube_video(VIDEO_ID, tmp_path)
+    hits_acc = biblioteca.library([tmp_path], "imagenes")
+    assert len(hits_acc) == 1 and hits_acc[0]["hits"]
+    assert "imágenes" in hits_acc[0]["hits"][0].lower()
+    assert len(biblioteca.library([tmp_path], "IMÁGENES")) == 1
+
+
+def test_winget_manifest_generator(tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parent.parent / "herramientas" / "winget" / "generar_manifiesto.py"
+    spec = importlib.util.spec_from_file_location("generar_manifiesto", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    sha = "a" * 64
+    out = mod.generate(sha, tmp_path)
+    assert (out / f"{mod.PKG_ID}.yaml").is_file()
+    inst = (out / f"{mod.PKG_ID}.installer.yaml").read_text(encoding="utf-8")
+    assert sha.upper() in inst and "Transcriptor.exe" in inst
+    with pytest.raises(ValueError):
+        mod.generate("corto", tmp_path)

@@ -50,6 +50,8 @@ def no_real_windows(monkeypatch):
     """
     import interfaz
 
+    extractor.clear_preview_cache()
+
     def forbidden_dialog(initial):
         raise AssertionError("Un test ha intentado abrir el selector de carpetas real: simúlalo con monkeypatch.")
 

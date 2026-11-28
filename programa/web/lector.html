@@ -5,15 +5,15 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/static/estilo.css">
 <style>
-  main { max-width:1000px; }
+  main { max-width:1020px; }
   .layout { display:grid; grid-template-columns:230px 1fr; gap:28px; align-items:start; }
   nav.toc { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; font-size:.88rem; }
   nav.toc a { display:block; padding:3px 0; color:var(--muted); text-decoration:none; }
-  nav.toc a:hover { color:var(--accent); }
+  nav.toc a:hover { color:var(--red); }
   article { font-size:var(--fs,1.05rem); line-height:1.75; }
-  article h2 { margin-top:2em; font-size:1.2em; scroll-margin-top:12px; }
-  article h2 a { color:var(--muted); font-size:.7em; margin-left:8px; text-decoration:none; }
-  .bar { display:flex; gap:8px 16px; flex-wrap:wrap; align-items:center; margin:12px 0 20px; color:var(--muted); font-size:.92rem; }
+  article h2 a { color:var(--muted); font-size:.72em; margin-left:8px; text-decoration:none; }
+  article h2 a:hover { color:var(--red); }
+  .bar { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; margin:12px 0 18px; color:var(--muted); font-size:.92rem; }
   .tools { gap:8px; }
   h1#title { font-size:1.6rem; font-stretch:93%; }
   @media (max-width:760px) { .layout { grid-template-columns:1fr; } nav.toc { position:static; max-height:200px; } }
@@ -23,14 +23,25 @@
   <header class="top">
     <a class="brand" href="/">Transcriptor de vídeos</a>
     <a class="btn" href="/">Volver</a>
+    <button class="quit" type="button" data-theme-toggle>Tema: Auto</button>
     <button class="quit" type="button" data-quit>Cerrar programa</button>
   </header>
   <h1 id="title"></h1>
   <div class="bar" id="meta"></div>
   <div class="bar tools">
-    <button class="sec" id="smaller" type="button" aria-label="Letra más pequeña">A−</button>
-    <button class="sec" id="bigger" type="button" aria-label="Letra más grande">A+</button>
-    <button class="sec" id="copy" type="button">Copiar todo</button>
+    <button class="btn" id="smaller" type="button" aria-label="Letra más pequeña">A−</button>
+    <button class="btn" id="bigger" type="button" aria-label="Letra más grande">A+</button>
+    <div class="seg-toggle" role="group" aria-label="Modo de vista">
+      <button type="button" id="mode-plain" aria-pressed="true">Lectura</button>
+      <button type="button" id="mode-timed" aria-pressed="false">Con tiempos</button>
+    </div>
+    <button class="btn" id="copy" type="button">Copiar todo</button>
+    <button class="btn" id="print" type="button">Imprimir / PDF</button>
+    <div class="find-box">
+      <input type="search" id="find" placeholder="Buscar en este texto…" aria-label="Buscar en esta transcripción">
+      <button class="btn sm" id="find-prev" type="button" aria-label="Coincidencia anterior" hidden>▲</button>
+      <button class="btn sm" id="find-next" type="button" aria-label="Siguiente coincidencia" hidden>▼</button>
+    </div>
     <span id="found"></span>
   </div>
   <div class="layout"><nav class="toc" id="toc" aria-label="Capítulos"></nav><article id="doc"></article></div>
@@ -39,7 +50,10 @@
 <script src="/static/comun.js"></script>
 <script>
 const params = new URLSearchParams(location.search);
-const q = (params.get('q') || '').trim();
+let docData = null;
+let viewMode = 'plain';
+let marks = [];
+let markIdx = -1;
 
 let size = 1.05;
 try { size = parseFloat(localStorage.getItem('lector-size')) || size; } catch {}
@@ -52,47 +66,152 @@ $('smaller').onclick = () => { size -= .1; applySize(); };
 $('bigger').onclick = () => { size += .1; applySize(); };
 applySize();
 
-function addText(parent, text) {  // texto con las coincidencias de la búsqueda resaltadas
-  if (!q) { parent.append(text); return 0; }
-  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  let last = 0, n = 0, m;
-  while ((m = re.exec(text))) {
-    parent.append(text.slice(last, m.index));
-    const mark = document.createElement('mark'); mark.textContent = m[0]; parent.append(mark);
-    last = m.index + m[0].length; n++;
-    if (m[0].length === 0) re.lastIndex++;
+// Resaltado sin distinguir tildes ni mayúsculas, manteniendo el texto original
+function appendHighlighted(parent, text, qFolded) {
+  if (!qFolded) { parent.append(text); return; }
+  const origChars = [...text];
+  const foldedChars = [];
+  const idxMap = [];
+  let charPos = 0;
+  for (const ch of origChars) {
+    const pieces = ch.normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g, '');
+    for (const p of pieces) {
+      foldedChars.push(p);
+      idxMap.push({ start: charPos, end: charPos + ch.length });
+    }
+    charPos += ch.length;
   }
-  parent.append(text.slice(last));
-  return n;
+  const folded = foldedChars.join('');
+  let lastOrig = 0, pos = 0;
+  while ((pos = folded.indexOf(qFolded, pos)) !== -1) {
+    const oStart = idxMap[pos].start;
+    const oEnd = idxMap[Math.min(pos + qFolded.length - 1, idxMap.length - 1)].end;
+    if (oStart > lastOrig) parent.append(text.slice(lastOrig, oStart));
+    const m = document.createElement('mark');
+    m.textContent = text.slice(oStart, oEnd);
+    parent.append(m);
+    marks.push(m);
+    lastOrig = oEnd;
+    pos += qFolded.length;
+  }
+  if (lastOrig < text.length) parent.append(text.slice(lastOrig));
 }
+
+function sectionPlainText(s) {
+  return (s.title ? `## ${s.title}\n\n` : '') + s.paragraphs.join('\n\n');
+}
+
+function sectionTimedText(s) {
+  const head = s.title ? `## ${s.time ? '[' + s.time + '] ' : ''}${s.title}\n\n` : '';
+  return head + s.lines.map(l => `[${l.time}] ${l.text}`).join('\n');
+}
+
+function renderDoc(scrollToFirst) {
+  if (!docData) return;
+  const qRaw = $('find').value.trim();
+  const qFolded = foldText(qRaw);
+  const docEl = $('doc'), tocEl = $('toc');
+  docEl.replaceChildren(); tocEl.replaceChildren();
+  marks = []; markIdx = -1;
+
+  const list = viewMode === 'timed' && docData.timed_sections && docData.timed_sections.length
+    ? docData.timed_sections : docData.sections;
+
+  list.forEach((s, i) => {
+    if (s.title) {
+      const h = document.createElement('h2');
+      h.append(s.title);
+      if (s.url) {
+        h.append(el('a', { href:s.url, target:'_blank', rel:'noopener', textContent:'▶ ' + s.time, title:'Abrir el vídeo en este punto' }));
+      }
+      const cp = el('button', { className:'btn sm ch-copy', type:'button', textContent:'Copiar capítulo' });
+      cp.onclick = () => copyWithFeedback(cp, viewMode === 'timed' ? sectionTimedText(s) : sectionPlainText(s), 'Copiar capítulo');
+      docEl.append(el('div', { className:'ch-head', id:'s' + i }, h, cp));
+      tocEl.append(el('a', { href:'#s' + i, textContent:s.title }));
+    }
+    if (viewMode === 'timed' && s.lines) {
+      s.lines.forEach(l => {
+        const span = document.createElement('span');
+        appendHighlighted(span, l.text, qFolded);
+        const ts = l.url
+          ? el('a', { className:'ts-link', href:l.url, target:'_blank', rel:'noopener', textContent:`[${l.time}]` })
+          : el('span', { className:'ts-link', textContent:`[${l.time}]` });
+        docEl.append(el('div', { className:'timed-line' }, ts, span));
+      });
+    } else {
+      (s.paragraphs || []).forEach(p => {
+        const para = document.createElement('p');
+        appendHighlighted(para, p, qFolded);
+        docEl.append(para);
+      });
+    }
+  });
+
+  tocEl.hidden = !tocEl.children.length;
+  $('find-prev').hidden = marks.length <= 1;
+  $('find-next').hidden = marks.length <= 1;
+  if (qRaw) {
+    if (marks.length) {
+      jumpMark(0, Boolean(scrollToFirst));
+    } else {
+      $('found').textContent = `Sin coincidencias de «${qRaw}»`;
+    }
+  } else {
+    $('found').textContent = '';
+  }
+}
+
+function jumpMark(nextIdx, doScroll) {
+  if (!marks.length) return;
+  if (markIdx >= 0 && marks[markIdx]) marks[markIdx].classList.remove('cur');
+  markIdx = (nextIdx + marks.length) % marks.length;
+  const cur = marks[markIdx];
+  cur.classList.add('cur');
+  $('found').textContent = `${markIdx + 1} / ${marks.length}`;
+  if (doScroll) cur.scrollIntoView({ block:'center', behavior:'smooth' });
+}
+
+$('find-prev').onclick = () => jumpMark(markIdx - 1, true);
+$('find-next').onclick = () => jumpMark(markIdx + 1, true);
+let findTimer;
+$('find').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => renderDoc(true), 180); });
+$('find').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && marks.length) {
+    e.preventDefault();
+    jumpMark(markIdx + (e.shiftKey ? -1 : 1), true);
+  }
+});
+
+function setViewMode(mode) {
+  viewMode = mode;
+  $('mode-plain').setAttribute('aria-pressed', String(mode === 'plain'));
+  $('mode-timed').setAttribute('aria-pressed', String(mode === 'timed'));
+  $('copy').textContent = mode === 'timed' ? 'Copiar con tiempos' : 'Copiar todo';
+  renderDoc(false);
+}
+$('mode-plain').onclick = () => setViewMode('plain');
+$('mode-timed').onclick = () => setViewMode('timed');
+$('print').onclick = () => window.print();
+
+$('copy').onclick = () => {
+  if (!docData) return;
+  const txt = viewMode === 'timed' && docData.timed_sections
+    ? docData.timed_sections.map(sectionTimedText).join('\n\n')
+    : docData.sections.map(sectionPlainText).join('\n\n');
+  copyWithFeedback($('copy'), txt, $('copy').textContent);
+};
 
 (async () => {
   const r = await fetch('/api/doc?' + new URLSearchParams({ folder: params.get('folder') || '', root: params.get('root') || '0' }));
   const d = await r.json();
   if (!r.ok) { $('err').hidden = false; $('err').textContent = d.error; return; }
+  docData = d;
   document.title = d.title;
   $('title').textContent = d.title;
   $('meta').replaceChildren(...[d.channel, d.date, d.duration, `${d.words.toLocaleString('es')} palabras`, `unos ${d.minutes} min de lectura`]
     .filter(Boolean).map(t => el('span', { textContent: t })));
-  let hits = 0, all = [];
-  d.sections.forEach((s, i) => {
-    if (s.title) {
-      const h = document.createElement('h2'); h.id = 's' + i; h.append(s.title);
-      if (s.url) { const a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.textContent = '▶ ' + s.time; h.append(a); }
-      $('doc').append(h);
-      const t = document.createElement('a'); t.href = '#s' + i; t.textContent = s.title; $('toc').append(t);
-    }
-    s.paragraphs.forEach(p => { const el = document.createElement('p'); hits += addText(el, p); $('doc').append(el); all.push(p); });
-  });
-  if (!$('toc').children.length) $('toc').hidden = true;
-  if (q) {
-    $('found').textContent = hits + (hits === 1 ? ' coincidencia' : ' coincidencias') + ' de «' + q + '»';
-    const first = $('doc').querySelector('mark'); if (first) first.scrollIntoView({ block:'center' });
-  }
-  $('copy').onclick = async () => {
-    try { await navigator.clipboard.writeText(all.join('\n\n')); $('copy').textContent = '¡Copiado!'; }
-    catch { $('copy').textContent = 'No se pudo copiar'; }
-    setTimeout(() => $('copy').textContent = 'Copiar todo', 1800);
-  };
+  const initialQ = (params.get('q') || '').trim();
+  if (initialQ) $('find').value = initialQ;
+  renderDoc(Boolean(initialQ));
 })();
 </script></body></html>
