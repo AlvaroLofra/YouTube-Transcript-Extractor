@@ -65,7 +65,7 @@
 ### D-07: Mantener el código en la raíz
 - **Fecha:** 2026-11-03
 - **Responsable:** Usuario (restricción: no modificar código)
-- **Estado:** Tomada
+- **Estado:** Sustituida por D-09 (2026-11-22)
 - **Problema:** La estructura universal propone `src/` y `config/`.
 - **Opciones consideradas:** Mover los módulos a `src/` o dejarlos en la raíz.
 - **Decisión adoptada y motivo:** Se quedan en la raíz. Moverlos obligaría a cambiar importaciones, rutas, lanzadores y tests, lo que está prohibido en esta adopción, y no resuelve ningún problema actual.
@@ -79,3 +79,61 @@
 - **Estado:** Tomada (repositorio creado el 2026-11-03)
 - **Problema:** La carpeta contiene resultados generados y texto de terceros.
 - **Decisión adoptada y motivo:** Se excluye en `.gitignore`, porque se puede regenerar y no debe publicarse por accidente. `config.json` también se excluye porque puede contener la clave de un proxy.
+
+---
+
+### D-09: Raíz mínima, con el código en `programa/`
+- **Fecha:** 2026-11-22
+- **Responsable:** Usuario
+- **Estado:** Tomada (sustituye a D-07)
+- **Problema:** La raíz mezclaba 25 elementos: 3 lanzadores, código, tests, compilación del `.exe` y restos generados. Para quien solo quiere usar el programa no quedaba claro qué abrir.
+- **Opciones consideradas:**
+  1. Mantener el código en la raíz (D-07).
+  2. `src/` + `tests/` en la raíz, como la estructura universal (M1).
+  3. Todo el código, los tests y las herramientas en una sola carpeta `programa/`.
+- **Decisión adoptada y motivo:** La opción 3, porque el usuario pidió que en la raíz solo quede lo básico: el lanzador, `README.md` y `AGENTS.md` (más los punteros `CLAUDE.md`/`GEMINI.md`, que los agentes necesitan en la raíz). `programa/` es más claro que `src/` para quien no programa, y sigue la línea de las carpetas del proyecto en español.
+- **Consecuencias:**
+  - Los comandos se lanzan desde la raíz contra `programa/` (`python -m pytest programa`).
+  - `transcripciones/` sigue en la raíz (`extractor.PROJECT_ROOT`), y `config.json` pasa a `programa/`.
+  - `CHANGELOG.md` pasa a `documentacion/`.
+  - Se borraron los restos generados (`build/`, `dist/` con el `.exe` antiguo, cachés).
+  - Los lanzadores secundarios pasaron a `programa/herramientas/`.
+
+---
+
+### D-10: Lanzador único con servidor oculto y autocierre
+- **Fecha:** 2026-11-22
+- **Responsable:** Usuario (eligió «ventana oculta» frente a «minimizada»)
+- **Estado:** Tomada
+- **Problema:** La interfaz necesita un servidor Python en marcha, y antes había que dejar abierta una ventana negra.
+- **Opciones consideradas:**
+  1. Ventana minimizada: cerrarla apaga el programa.
+  2. Servidor oculto que se cierra con un botón o solo tras un tiempo sin páginas abiertas.
+  3. Un `.html` suelto: no puede leer YouTube sin servidor (CORS), así que se descarta.
+- **Decisión adoptada y motivo:** La opción 2.
+  - `Transcribir video de YouTube.bat` llama a `programa/lanzador.py`. Este reutiliza la instancia viva (`.puerto` + `/api/ping`) o arranca `interfaz.py --auto-close` sin ventana y abre el navegador.
+  - Las páginas hacen ping cada 30 s, y el servidor se apaga tras 15 min sin peticiones si no hay transcripciones en marcha. Ese margen es tan amplio porque los navegadores ralentizan los temporizadores de las pestañas en segundo plano.
+  - Se eligió el `.bat` y no el `.exe` porque siempre usa el código actual y no hay que recompilarlo.
+- **Consecuencias:**
+  - Los errores de arranque van a `programa/registro.log`, y el lanzador los muestra si falla.
+  - Si el navegador descarta la pestaña mucho tiempo, el programa puede haberse cerrado. La página lo avisa y basta con volver a abrir el `.bat`.
+
+---
+
+### D-11: Carpeta de destino elegida solo con el selector nativo, sin recordarla
+- **Fecha:** 2026-11-22
+- **Responsable:** Claude Code, a petición del usuario («que te deje elegir dónde guardar, siendo el sitio por defecto el de siempre»)
+- **Estado:** Tomada
+- **Problema:** El navegador no puede dar rutas de carpeta. Aceptar rutas escritas desde la página abriría la puerta a escribir o leer en cualquier sitio del disco.
+- **Opciones consideradas:**
+  1. Campo de texto con la ruta.
+  2. File System Access API del navegador: escribe el propio navegador, solo funciona en Chromium.
+  3. Selector nativo de Windows abierto por el servidor (tkinter).
+- **Decisión adoptada y motivo:** La opción 3.
+  - El servidor guarda las carpetas elegidas en la sesión (`EXTRA_ROOTS`), y el navegador solo envía su índice. Así, solo se puede leer y escribir en la carpeta por defecto y en las que elegiste tú.
+  - La elección no se recuerda al cerrar: «el sitio de siempre» sigue siendo `transcripciones/`, o `output_dir` de `config.json`.
+  - Además se valida la cabecera `Host` contra DNS rebinding.
+- **Consecuencias:**
+  - Necesita tkinter, que viene con el Python oficial. Sin él, la página lo explica.
+  - El selector se pone delante y con foco mediante `AttachThreadInput` (`_take_foreground`).
+  - Tras reiniciar el programa hay que volver a elegir la carpeta.

@@ -19,3 +19,7 @@ dist/
 
 # Datos generados
 transcripciones/
+
+# Generados al usar el lanzador (programa/)
+registro.log
+.puerto

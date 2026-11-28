@@ -7,7 +7,7 @@ Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 | 1 | [`estado_del_proyecto/ESTADO_ACTUAL.md`](estado_del_proyecto/ESTADO_ACTUAL.md) | Qué funciona, qué falta y cuál es el siguiente paso |
 | 2 | [`estado_del_proyecto/DECISIONES.md`](estado_del_proyecto/DECISIONES.md) | Qué se decidió y por qué |
 | 3 | Última entrada de [`estado_del_proyecto/bitacora_de_sesiones/`](estado_del_proyecto/bitacora_de_sesiones/) | Qué se hizo en la sesión más reciente |
-| 4 | [`../AGENTS.md`](../AGENTS.md) (`CLAUDE.md` y `GEMINI.md` apuntan a él) | Comandos, mapa y reglas técnicas |
+| 4 | [`../AGENTS.md`](../AGENTS.md) (`CLAUDE.md` y `GEMINI.md` apuntan a él) | Comandos, mapa y reglas técnicas. El código está en `../programa/` |
 | 5 | [`notas_tecnicas/mapa_codigo.md`](notas_tecnicas/mapa_codigo.md) | Dónde está cada funcionalidad y qué test la cubre |
 
 ## Qué hay en cada carpeta
@@ -24,9 +24,10 @@ Si eres una persona nueva o una sesión de IA sin contexto, lee en este orden:
 | Documento | Contenido |
 |---|---|
 | [`../README.md`](../README.md) | Presentación del programa |
-| [`../CHANGELOG.md`](../CHANGELOG.md) | Cambios visibles |
+| [`CHANGELOG.md`](CHANGELOG.md) | Cambios visibles |
 | [`guias_y_contexto/INSTRUCCIONES.md`](guias_y_contexto/INSTRUCCIONES.md) | Guía de uso completa y solución de problemas |
 | [`guias_y_contexto/PLAN_DE_MEJORAS.md`](guias_y_contexto/PLAN_DE_MEJORAS.md) | Comparativa con proyectos similares, backlog y estado de cada mejora |
+| [`estado_del_proyecto/bitacora_de_sesiones/2026-11-22_interfaz-usuario-final.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-22_interfaz-usuario-final.md) | Lanzador único, vista previa, progreso, destino elegible y raíz limpia (`programa/`) |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_mejoras-pendientes.md) | Mejoras técnicas, dependencias, SOCKS, portapapeles y empaquetado |
 | [`estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md`](estado_del_proyecto/bitacora_de_sesiones/2026-11-03_adopcion-pautas.md) | Adopción de la metodología y auditoría inicial |
 | [`_archivo/2026-11-03_pre_adopcion/`](_archivo/2026-11-03_pre_adopcion/) | `CLAUDE.md` y `README.md` anteriores a la adopción |

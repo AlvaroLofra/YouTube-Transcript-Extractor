@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extractor de Transcripciones</title>
+<link rel="stylesheet" href="/static/estilo.css">
+</head>
+<body><main>
+  <header class="top">
+    <a class="brand" href="/">Extractor de transcripciones</a>
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button role="tab" id="tab-new" aria-selected="true" aria-controls="pane-new">Transcribir</button>
+      <button role="tab" id="tab-lib" aria-selected="false" aria-controls="pane-lib">Biblioteca</button>
+    </nav>
+    <button class="quit" type="button" data-quit title="Apaga el programa. Para volver, abre «Transcribir video de YouTube».">Cerrar programa</button>
+  </header>
+
+  <div id="pane-new" role="tabpanel" aria-labelledby="tab-new">
+    <section class="block">
+      <h2><label for="url">Pega el enlace del vídeo</label></h2>
+      <form id="f" class="row" autocomplete="off">
+        <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=…" autofocus spellcheck="false">
+        <button class="btn" id="paste" type="button">Pegar</button>
+      </form>
+      <p class="hint" id="url-hint">Vale cualquier enlace de YouTube: normal, youtu.be, Shorts o el ID de 11 caracteres.</p>
+    </section>
+
+    <section class="block" id="preview" hidden aria-live="polite">
+      <div class="player"><iframe id="player" title="Vista previa del vídeo" loading="lazy"
+        allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+      <div class="timeline" id="chapmap" hidden aria-label="Capítulos del vídeo"></div>
+      <h2 class="vtitle"><a id="p-title" target="_blank" rel="noopener"></a></h2>
+      <dl class="facts" id="p-facts"></dl>
+      <p class="subs" id="p-subs"></p>
+      <div id="p-warn"></div>
+      <div id="p-existing" class="warn" hidden></div>
+      <details class="chapters" id="p-chapters" hidden><summary></summary><ol class="chap"></ol></details>
+    </section>
+
+    <section class="block" id="options" hidden>
+      <h2>Qué quieres guardar</h2>
+      <p class="hint" style="margin:-4px 0 12px">Siempre se guardan dos textos: uno con los minutos de cada frase y otro seguido, para leer. Además, puedes añadir:</p>
+      <div class="formats" id="formats"></div>
+      <label class="clean"><input type="checkbox" id="clean">
+        <span>Quitar <code>[Music]</code>, ♪ y <code>&gt;&gt;</code> del texto<br><small class="hint">Si no lo marcas, el texto queda exactamente como lo publica YouTube.</small></span></label>
+      <div class="dest">
+        <span class="label">Se creará una carpeta con el título del vídeo dentro de:</span>
+        <span class="path" id="dest-path">…</span>
+        <button class="btn" type="button" id="dest-change">Cambiar…</button>
+        <button class="btn" type="button" id="dest-reset" hidden>Usar la de siempre</button>
+      </div>
+      <p class="hint" id="dest-hint" hidden></p>
+      <div class="go">
+        <button class="btn-main" id="go" type="button" disabled>Transcribir</button>
+        <span class="hint" id="go-hint" style="margin:0"></span>
+      </div>
+    </section>
+
+    <section class="block progress" id="progress" hidden>
+      <div class="timeline" id="bar" role="progressbar" aria-label="Progreso de la transcripción"
+           aria-valuemin="0" aria-valuemax="4" aria-valuenow="0">
+        <span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
+        <span class="knob" id="knob" style="left:0"></span>
+      </div>
+      <ol class="steps" id="steps"></ol>
+      <p class="plabel" id="plabel" aria-live="polite"></p>
+    </section>
+
+    <section class="block sheet" id="result" hidden>
+      <div class="done-head"><h2>Transcripción guardada</h2></div>
+      <p class="saved" id="r-saved"></p>
+      <div class="row">
+        <a class="btn strong" id="r-read">Leer</a>
+        <button class="btn" type="button" id="r-copy">Copiar texto</button>
+        <button class="btn" type="button" id="r-folder">Abrir carpeta</button>
+      </div>
+      <div id="r-warn"></div>
+      <div class="files">
+        <p class="hint" style="margin:0 0 6px">Archivos guardados:</p>
+        <div class="row" id="r-files"></div>
+      </div>
+      <details class="more" id="r-chfiles-box" hidden><summary id="r-chfiles-sum"></summary>
+        <div class="row" id="r-chfiles" style="margin-top:8px"></div></details>
+      <details class="more"><summary>Ver el principio del texto</summary><pre id="r-preview"></pre></details>
+    </section>
+  </div>
+
+  <div id="pane-lib" role="tabpanel" aria-labelledby="tab-lib" hidden>
+    <input type="search" id="q" placeholder="Buscar por título, canal o dentro del texto…" aria-label="Buscar en la biblioteca">
+    <div id="lib" style="margin-top:8px"></div>
+  </div>
+</main>
+<script src="/static/comun.js"></script>
+<script>
+const FILE_LABELS = { con_tiempos:'Con tiempos (.txt)', sin_tiempos:'Sin tiempos (.txt)', md:'Markdown', srt:'SRT',
+                      vtt:'VTT', json:'Datos JSON', descripcion:'Descripción' };
+const OPTIONS = [
+  ['md', 'Markdown (.md)', 'Para tus notas (Obsidian, Notion): índice y enlaces a cada minuto del vídeo.'],
+  ['capitulos', 'Un archivo por capítulo', 'Cada capítulo en su propio .txt, en la subcarpeta capitulos.'],
+  ['srt', 'Subtítulos SRT', 'Para reproductores y editores de vídeo.'],
+  ['vtt', 'Subtítulos VTT', 'Como SRT, en el formato que usan las webs.'],
+  ['json', 'Datos JSON', 'Todo en bruto (frases, capítulos, fecha, vistas), para otros programas.'],
+  ['descripcion', 'Descripción del vídeo', 'El texto que el autor puso debajo del vídeo.'],
+];
+const STEPS = ['Leyendo datos del vídeo', 'Descargando la transcripción', 'Buscando capítulos', 'Guardando archivos'];
+const ID_RE = /(?:v=|\/v\/|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})|^([A-Za-z0-9_-]{11})$/;
+
+const state = { id: '', preview: null, dest: 0, defaultPath: '', result: null };
+window.transcribing = false;
+
+const videoId = text => { const m = text.trim().match(ID_RE); return m ? (m[1] || m[2]) : ''; };
+const fmtViews = n => n == null ? '' : n >= 1e6 ? (n / 1e6).toLocaleString('es', { maximumFractionDigits:1 }) + ' M'
+  : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('es') + ' mil' : n.toLocaleString('es');
+const fmtDate = iso => { if (!iso) return ''; const d = new Date(iso + 'T12:00:00');
+  return isNaN(d) ? iso : d.toLocaleDateString('es', { day:'numeric', month:'short', year:'numeric' }); };
+const fmtDuration = s => { if (!s) return ''; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${Math.max(1, m)} min`; };
+
+// ---------------------------------------------------------------- pestañas
+function show(tab) {
+  $('pane-new').hidden = tab !== 'new'; $('pane-lib').hidden = tab !== 'lib';
+  $('tab-new').setAttribute('aria-selected', tab === 'new'); $('tab-lib').setAttribute('aria-selected', tab === 'lib');
+  if (tab === 'lib') loadLibrary();
+}
+$('tab-new').onclick = () => show('new');
+$('tab-lib').onclick = () => show('lib');
+
+// ---------------------------------------------------------------- opciones (por defecto, de config.json)
+fetch('/api/config').then(r => r.json()).then(cfg => {
+  if (cfg.error) { $('go-hint').className = 'err'; $('go-hint').textContent = cfg.error; return; }
+  for (const [key, name, help] of OPTIONS) {
+    const cb = el('input', { type:'checkbox', value:key, checked:cfg.formats.includes(key) });
+    $('formats').append(el('label', { className:'fmt' }, cb, el('b', { textContent:name }), el('small', { textContent:help })));
+  }
+  $('clean').checked = cfg.clean;
+  state.defaultPath = cfg.dest_path;
+  setDest(0, cfg.dest_path);
+});
+
+function setDest(index, path) {
+  state.dest = index;
+  $('dest-path').textContent = path;
+  $('dest-reset').hidden = index === 0;
+}
+$('dest-change').onclick = async () => {
+  const hint = $('dest-hint');
+  hint.hidden = false; hint.className = 'hint';
+  hint.textContent = 'Elige la carpeta en la ventana que se ha abierto encima del navegador.';
+  $('dest-change').disabled = true;
+  try {
+    const r = await post('/api/choose-folder', { root: state.dest });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    if (d.cancelled) hint.hidden = true; else { setDest(d.dest, d.path); hint.hidden = true; }
+  } catch (err) { hint.className = 'hint err'; hint.textContent = err.message || 'No se pudo abrir el selector.'; }
+  $('dest-change').disabled = false;
+};
+$('dest-reset').onclick = () => setDest(0, state.defaultPath);
+
+// ---------------------------------------------------------------- enlace → vista previa
+let typing;
+$('url').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => readLink(false), 400); });
+$('f').addEventListener('submit', e => { e.preventDefault(); readLink(true); });
+$('paste').onclick = async () => {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) { $('url').value = text.trim(); readLink(true); }
+  } catch {
+    hintUrl('El navegador no deja leer el portapapeles. Pega con Ctrl+V.', true);
+  }
+  $('url').focus();
+};
+
+function hintUrl(text, isError) {
+  $('url-hint').textContent = text;
+  $('url-hint').className = isError ? 'hint err' : 'hint';
+}
+
+function readLink(explicit) {
+  const text = $('url').value.trim();
+  const id = videoId(text);
+  if (!id) {
+    if (text && (explicit || text.length > 12)) hintUrl('Esto no parece un enlace de YouTube. Copia la dirección completa del vídeo.', true);
+    else hintUrl('Vale cualquier enlace de YouTube: normal, youtu.be, Shorts o el ID de 11 caracteres.');
+    return;
+  }
+  hintUrl('');
+  if (id === state.id && !explicit) return;
+  loadPreview(id);
+}
+
+async function loadPreview(id) {
+  state.id = id; state.preview = null;
+  $('preview').hidden = false; $('options').hidden = false;
+  $('result').hidden = true; $('progress').hidden = true;
+  $('player').src = 'https://www.youtube-nocookie.com/embed/' + id;
+  $('p-title').textContent = 'Buscando el vídeo…'; $('p-title').removeAttribute('href');
+  $('p-facts').replaceChildren(); $('p-subs').textContent = ''; $('p-subs').className = 'subs';
+  $('p-warn').replaceChildren(); $('p-existing').hidden = true; $('p-chapters').hidden = true; $('chapmap').hidden = true;
+  setGo(false, 'Esperando los datos del vídeo…');
+  try {
+    const r = await fetch('/api/preview?url=' + encodeURIComponent(id));
+    const p = await r.json();
+    if (id !== state.id) return;                      // mientras tanto se pegó otro enlace
+    if (!r.ok) throw new Error(p.error);
+    state.preview = p;
+    fillPreview(p);
+  } catch (err) {
+    if (id !== state.id) return;
+    $('p-title').textContent = 'No se pudieron leer los datos del vídeo';
+    $('p-subs').className = 'subs no'; $('p-subs').textContent = err.message || 'Error de conexión.';
+    setGo(true, 'Puedes intentar transcribirlo igualmente.');
+  }
+}
+
+function fillPreview(p) {
+  $('p-title').textContent = p.title; $('p-title').href = p.video_url;
+  const facts = [['Canal', p.author], ['Duración', fmtDuration(p.duration_seconds)], ['Subido', fmtDate(p.upload_date)],
+                 ['Vistas', fmtViews(p.views)], ['Capítulos', p.chapters.length || 'no tiene']];
+  $('p-facts').replaceChildren(...facts.filter(([, v]) => v !== '' && v != null)
+    .map(([k, v]) => el('div', null, el('dt', { textContent:k }), el('dd', { textContent:String(v) }))));
+  $('p-warn').replaceChildren(...p.warnings.map(w => el('div', { className:'warn', textContent:w })));
+
+  if (p.transcript.ok) {
+    $('p-subs').textContent = 'Se transcribirá en su idioma original: ' + p.transcript.lang_desc
+      .replace(/\s*\(auto-generated\)/i, '')
+      .replace('[Auto-generada]', '(subtítulos automáticos)').replace('[Manual]', '(subtítulos del autor)');
+  } else {
+    $('p-subs').className = 'subs no';
+    $('p-subs').textContent = 'No se puede transcribir: ' + p.transcript.error;
+  }
+
+  drawChapters(p);
+
+  if (p.existing) {
+    const read = el('a', { className:'btn', textContent:'Leer',
+      href:'/lector?' + new URLSearchParams({ folder:p.existing.folder, root:p.existing.root }) });
+    const open = el('button', { className:'btn', type:'button', textContent:'Abrir carpeta',
+      onclick:() => post('/api/open-folder', { folder:p.existing.folder, root:p.existing.root }) });
+    $('p-existing').replaceChildren(
+      el('div', { textContent:'Ya transcribiste este vídeo. Si vuelves a transcribirlo, se sobrescribe en su carpeta.' }),
+      el('div', { className:'row', style:'margin-top:8px' }, read, open));
+    $('p-existing').hidden = false;
+  }
+  setGo(p.transcript.ok, p.transcript.ok ? '' : 'Este vídeo no tiene subtítulos que se puedan descargar.',
+        p.existing ? 'Transcribir otra vez' : 'Transcribir');
+}
+
+function drawChapters(p) {
+  const total = p.duration_seconds, chs = p.chapters;
+  if (!chs.length) return;
+  if (total) {
+    $('chapmap').replaceChildren(...chs.map((c, i) => {
+      const end = i + 1 < chs.length ? chs[i + 1].start : total;
+      const seg = el('button', { type:'button', className:'seg', title:`${c.time}  ${c.title}`,
+        ariaLabel:`Ver el capítulo ${c.title}, en ${c.time}` });
+      seg.style.flexGrow = Math.max(end - c.start, 1);
+      seg.onclick = () => { $('player').src = `https://www.youtube-nocookie.com/embed/${p.video_id}?start=${c.start}&autoplay=1`; };
+      return seg;
+    }));
+    $('chapmap').hidden = false;
+  }
+  const box = $('p-chapters');
+  box.querySelector('summary').textContent = `Ver los ${chs.length} capítulos`;
+  box.querySelector('ol').replaceChildren(...chs.map(c => el('li', null,
+    el('a', { href:c.url, target:'_blank', rel:'noopener', textContent:c.time, title:'Abrir el vídeo en este punto' }),
+    el('span', { textContent:c.title }))));
+  box.hidden = false;
+}
+
+function setGo(enabled, hint, label) {
+  $('go').disabled = !enabled || window.transcribing;
+  if (label) $('go').textContent = label;
+  $('go-hint').className = 'hint'; $('go-hint').textContent = hint || '';
+}
+
+// ---------------------------------------------------------------- transcribir con progreso
+$('steps').replaceChildren(...STEPS.map(s => el('li', { textContent:s })));
+
+function drawProgress(step, total, label, mode) {
+  const segs = $('bar').querySelectorAll('.seg'), items = $('steps').children;
+  segs.forEach((s, i) => {
+    s.className = 'seg' + (mode === 'done' || i < step - 1 ? ' done' : i === step - 1 ? (mode === 'error' ? ' fail' : ' now') : '');
+  });
+  [...items].forEach((li, i) => { li.className = mode === 'done' || i < step - 1 ? 'done' : i === step - 1 ? 'now' : ''; });
+  const filled = mode === 'done' ? total : Math.max(step - 1, 0);
+  $('knob').style.left = (filled / total * 100) + '%';
+  $('bar').setAttribute('aria-valuenow', filled);
+  $('progress').classList.toggle('finished', mode === 'done');
+  $('progress').classList.toggle('failed', mode === 'error');
+  $('plabel').className = 'plabel' + (mode === 'error' ? ' err' : '');
+  $('plabel').textContent = label;
+}
+
+$('go').onclick = async () => {
+  const formats = [...$('formats').querySelectorAll('input:checked')].map(c => c.value);
+  window.transcribing = true; $('go').disabled = true;
+  $('result').hidden = true; $('progress').hidden = false;
+  drawProgress(1, 4, 'Empezando…');
+  try {
+    const r = await post('/api/extract', { url:state.id, formats, clean:$('clean').checked, dest:state.dest });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    await follow(d.job);
+  } catch (err) {
+    drawProgress(currentStep || 1, 4, err.message || 'Error desconocido', 'error');
+  }
+  window.transcribing = false;
+  setGo(true, '', 'Transcribir otra vez');
+};
+
+let currentStep = 0;
+async function follow(job) {
+  for (;;) {
+    const r = await fetch('/api/job?id=' + job);
+    const s = await r.json();
+    if (!r.ok) throw new Error(s.error);
+    currentStep = s.step;
+    if (s.state === 'error') throw new Error(s.error);
+    if (s.state === 'done') {
+      drawProgress(4, 4, '¡Listo!', 'done');
+      showResult(s.result);
+      return;
+    }
+    drawProgress(Math.max(s.step, 1), s.total, s.label + '…');
+    await new Promise(ok => setTimeout(ok, 300));
+  }
+}
+
+function showResult(d) {
+  state.result = d;
+  $('r-saved').textContent = 'En ' + d.path;
+  $('r-read').href = '/lector?' + new URLSearchParams({ folder:d.folder, root:d.root });
+  $('r-warn').replaceChildren(...d.warnings.map(w => el('div', { className:'warn', textContent:w })));
+  $('r-files').replaceChildren(...Object.entries(d.files).map(([k, name]) =>
+    el('a', { className:'btn', href:fileUrl(d.root, d.folder, name), target:'_blank', textContent:FILE_LABELS[k] || k })));
+  $('r-chfiles-box').hidden = !d.chapter_files.length;
+  $('r-chfiles-sum').textContent = `Un archivo por capítulo (${d.chapter_files.length})`;
+  $('r-chfiles').replaceChildren(...d.chapter_files.map(n =>
+    el('a', { className:'btn', href:fileUrl(d.root, d.folder, n, 'capitulos'), target:'_blank', textContent:n.replace(/\.txt$/, '') })));
+  $('r-preview').textContent = d.preview;
+  $('result').hidden = false;
+  $('result').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start' });
+}
+
+$('r-folder').onclick = () => state.result && post('/api/open-folder', { folder:state.result.folder, root:state.result.root });
+$('r-copy').onclick = async () => {
+  const d = state.result;
+  try {
+    const text = await (await fetch(fileUrl(d.root, d.folder, d.files.sin_tiempos))).text();
+    await navigator.clipboard.writeText(text);
+    $('r-copy').textContent = 'Copiado';
+  } catch { $('r-copy').textContent = 'No se pudo copiar'; }
+  setTimeout(() => { $('r-copy').textContent = 'Copiar texto'; }, 1800);
+};
+
+// ---------------------------------------------------------------- biblioteca
+let searching;
+$('q').addEventListener('input', () => { clearTimeout(searching); searching = setTimeout(loadLibrary, 250); });
+async function loadLibrary() {
+  const q = $('q').value.trim();
+  const d = await (await fetch('/api/library?q=' + encodeURIComponent(q))).json();
+  const box = $('lib');
+  if (!d.items.length) {
+    box.replaceChildren(el('p', { className:'hint', textContent: q ? 'Nada coincide con esa búsqueda.'
+      : 'Todavía no has transcrito ningún vídeo. Pega un enlace en «Transcribir» para empezar.' }));
+    return;
+  }
+  box.replaceChildren(...d.items.map(it => {
+    const meta = [it.channel, it.date, it.duration, it.chapters ? it.chapters + ' capítulos' : '', it.lang]
+      .filter(Boolean).map(t => el('span', { textContent:t }));
+    const read = el('a', { className:'btn strong', textContent:'Leer',
+      href:'/lector?' + new URLSearchParams(Object.assign({ folder:it.folder, root:it.root }, q ? { q } : {})) });
+    const links = Object.entries(it.files).map(([k, n]) =>
+      el('a', { className:'btn', href:fileUrl(it.root, it.folder, n), target:'_blank', textContent:FILE_LABELS[k] || k }));
+    const open = el('button', { className:'btn', type:'button', textContent:'Abrir carpeta',
+      onclick:() => post('/api/open-folder', { folder:it.folder, root:it.root }) });
+    return el('article', { className:'item' },
+      el('h3', { textContent:it.title }), el('div', { className:'meta' }, ...meta),
+      it.root ? el('div', { className:'where', textContent:'Guardado en otra carpeta elegida hoy' }) : null,
+      ...(it.hits || []).map(h => el('div', { className:'hit', textContent:h })),
+      el('div', { className:'row' }, read, ...links, open));
+  }));
+}
+</script></body></html>

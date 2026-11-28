@@ -6,26 +6,35 @@ El usuario dirige el desarrollo con agentes y no programa a mano: responde en **
 ## Comandos (exactos, desde la raíz del proyecto)
 | Acción | Comando |
 |---|---|
-| Instalar | `python -m pip install -r requirements.txt` |
-| Interfaz web | `python interfaz.py` (o doble clic en `INICIAR_INTERFAZ.bat`) |
-| Consola | `python extractor.py "<URL>"` (sin URL: modo interactivo) |
-| **Verificación (sin red; rápida y determinista)** | `python -m pytest -q -m "not live"` |
-| Verificación completa (con YouTube real) | `python -m pytest -q` |
+| Usar (usuario final) | Doble clic en `Transcribir video de YouTube.bat` |
+| Instalar | `python -m pip install -r programa/requirements.txt` |
+| Interfaz a mano (con consola) | `python programa/interfaz.py` |
+| Consola | `python programa/extractor.py "<URL>"` (sin URL: modo interactivo) |
+| **Verificación (sin red; rápida y determinista)** | `python -m pytest programa -q -m "not live"` |
+| Verificación completa (con YouTube real) | `python -m pytest programa -q` |
 
-Si un test `live` falla por un cambio de YouTube, corrige `ytpage.py`.
+Si un test `live` falla por un cambio de YouTube, corrige `programa/ytpage.py`.
 
 ## Mapa del repositorio
+La raíz solo tiene lo básico (D-09). Todo el código está en `programa/`.
 ```text
-extractor.py           <- Pipeline, transcripción, nombres y guardado, configuración y CLI
-ytpage.py              <- Página pública de YouTube: capítulos, metadatos, oEmbed, proxy
-formatos.py            <- Formatos de salida (txt, md, srt, vtt, capítulos), limpieza. Sin red ni disco
-interfaz.py            <- Servidor web local (http.server, 127.0.0.1): extraer, biblioteca, lector
-web/                   <- index.html, lector.html, estilo.css
-tests/                 <- Sin red (conftest, test_offline, test_interfaz); test_extractor mezcla básicas y `live`
-INICIAR_*.bat          <- Lanzadores para Windows
-config.ejemplo.json    <- Plantilla de config.json (opcional, no versionado)
-documentacion/         <- Índice, estado, decisiones, bitácoras, guía de uso, plan y mapa de código
-transcripciones/       <- GENERADO: una carpeta por vídeo
+Transcribir video de YouTube.bat  <- ÚNICO lanzador: llama a programa/lanzador.py
+README.md · AGENTS.md (CLAUDE.md y GEMINI.md apuntan aquí) · CLAUDE.local.md (local)
+transcripciones/       <- GENERADO: una carpeta por vídeo (destino por defecto)
+documentacion/         <- Índice, estado, decisiones, bitácoras, guía de uso, plan, mapa de código y CHANGELOG
+programa/
+  extractor.py         <- Pipeline, transcripción, vista previa, nombres y guardado, configuración
+  cli.py               <- Consola: opciones, modo interactivo, portapapeles, lote
+  ytpage.py            <- Página pública de YouTube: capítulos, metadatos, oEmbed, proxy
+  formatos.py          <- Formatos de salida (txt, md, srt, vtt, capítulos), limpieza. Sin red ni disco
+  interfaz.py          <- Servidor web local (127.0.0.1): vista previa, trabajos con progreso, destino, cierre
+  biblioteca.py        <- Biblioteca y modo lectura (solo lee del disco)
+  lanzador.py          <- Arranque sin ventana; reutiliza una instancia abierta
+  web/                 <- index.html, lector.html, estilo.css, comun.js
+  tests/ · pytest.ini  <- Sin red (conftest, test_offline, test_interfaz); test_extractor mezcla básicas y `live`
+  herramientas/        <- consola.bat, portapapeles.bat, compilar_exe.bat + build_exe.py (opcionales)
+  config.ejemplo.json  <- Plantilla de programa/config.json (opcional, no versionado)
+  requirements*.txt    <- Dependencias (uso / desarrollo)
 ```
 Mapa por funcionalidad y tests: `documentacion/notas_tecnicas/mapa_codigo.md`.
 
@@ -56,15 +65,26 @@ Mapa por funcionalidad y tests: `documentacion/notas_tecnicas/mapa_codigo.md`.
 5. **UTF-8:** toda lectura y escritura especifica `encoding="utf-8"`.
 6. **Capítulos:** si el vídeo los tiene, todas las versiones se dividen por capítulo (oficiales de `ytInitialData`; si no, marcas de la descripción). La versión con tiempos corta siempre por tiempo exacto; solo la de lectura (`reading_sections`) mueve una frase sin cerrar al capítulo siguiente.
 7. **`ytpage.py` nunca lanza excepciones** por red o formato: devuelve vacío y `warnings`, que llegan al resultado, a la consola y a la interfaz.
-8. **Una carpeta por vídeo:** `transcripciones/<patrón de carpeta>/`. Si ya existe con transcripciones de OTRO vídeo, se añade ` (ID)`. Resultado: `result["folder"]` (Path) y `result["files"]` (solo archivos).
+8. **Una carpeta por vídeo:** `<destino>/<patrón de carpeta>/`, con destino por defecto `transcripciones/` en la raíz del proyecto (`extractor.DEFAULT_OUT_DIR`). Si ya existe con transcripciones de OTRO vídeo, se añade ` (ID)`. Resultado: `result["folder"]` (Path) y `result["files"]` (solo archivos).
 9. **Idioma original por defecto:** sin `-l`, `pick_original_transcript` elige el idioma de la pista auto-generada (siempre el hablado) y prefiere una manual en ese idioma. La interfaz nunca traduce.
 10. **Limpieza opcional:** `clean_snippets` solo afecta a los formatos de texto; el JSON conserva el original. Por defecto, el texto queda tal cual.
-11. **Interfaz solo local y segura:** escucha en 127.0.0.1; los POST exigen `application/json`; `/file` solo sirve `<carpeta de salida>/<carpeta>/<archivo>` (y `capitulos/`), validando con `safe_folder`/`safe_file`; solo se sirven las páginas de `STATIC`. Sin dependencias adicionales.
-12. **Configuración:** valores por defecto < `config.json` < opciones de consola. Claves desconocidas = error claro.
-13. **Pruebas de la interfaz:** cualquier cambio en las rutas de archivos de `interfaz.py` lleva su prueba en `tests/test_interfaz.py`.
+11. **Interfaz solo local y segura:**
+    - Escucha en 127.0.0.1 y rechaza (403) toda petición cuya cabecera `Host` no sea `127.0.0.1:<puerto>` o `localhost:<puerto>` (DNS rebinding).
+    - Los POST exigen `application/json`.
+    - `/file` solo sirve `<carpeta de destino>/<carpeta>/<archivo>` (y `capitulos/`), validando con `safe_folder`/`safe_file`.
+    - Las carpetas de destino son la de por defecto (índice 0) y las elegidas en el selector nativo durante la sesión (`EXTRA_ROOTS`). **El navegador nunca envía rutas**, solo el índice (`root`/`dest`). La elección no se recuerda (D-11).
+    - Solo se sirven las páginas de `STATIC`. Sin dependencias adicionales.
+12. **Configuración:** valores por defecto < `programa/config.json` < opciones de consola. Claves desconocidas = error claro.
+13. **Pruebas de la interfaz:** cualquier cambio en las rutas de archivos o carpetas de destino de `interfaz.py` lleva su prueba en `programa/tests/test_interfaz.py`.
+14. **Arranque para el usuario final (D-10):**
+    - El `.bat` de la raíz es el único lanzador. Llama a `lanzador.py`, que reutiliza una instancia viva (`programa/.puerto` + `/api/ping`) o arranca `interfaz.py --auto-close` sin ventana, con la salida en `programa/registro.log`.
+    - El servidor se apaga con `POST /api/shutdown` o tras 15 min sin peticiones y sin transcripciones en marcha. Las páginas hacen ping cada 30 s desde `web/comun.js`.
+    - No añadas otro lanzador en la raíz.
+15. **Transcribir desde la interfaz es asíncrono:** `POST /api/extract` devuelve `{job}` (202) y la página consulta `GET /api/job`. Los pasos salen de `extractor.PROGRESS_STEPS` mediante el parámetro `progress` de `process_youtube_video`.
 
 ## Documentación (parte del trabajo)
-- `README.md` = vitrina para quien usa el programa (corto, sin jerga interna). `documentacion/guias_y_contexto/INSTRUCCIONES.md` = guía de uso. `documentacion/` = base técnica; índice en `documentacion/00_INDICE.md`.
+- `README.md` = vitrina para quien usa el programa (corto, sin jerga interna). `documentacion/guias_y_contexto/INSTRUCCIONES.md` = guía de uso. `documentacion/` = base técnica; índice en `documentacion/00_INDICE.md`. `documentacion/CHANGELOG.md` = cambios visibles.
+- No añadas archivos sueltos a la raíz: código y herramientas van en `programa/`, documentos en `documentacion/`.
 - Todo documento nuevo se añade al índice en el mismo cambio.
 - `documentacion/_archivo/` y las secciones 1–8 de `PLAN_DE_MEJORAS.md` son históricas: no las actualices.
 
@@ -76,7 +96,9 @@ Mapa por funcionalidad y tests: `documentacion/notas_tecnicas/mapa_codigo.md`.
 5. Resumen final: qué se hizo y, solo si los hay, qué NO se pudo comprobar y qué queda.
 
 ## Decisiones que no debes revertir sin consultar
-D-02 a D-06 en `documentacion/estado_del_proyecto/DECISIONES.md`: sin Whisper, un vídeo por uso, sin integración con Claude/MCP, Markdown y limpieza opcionales.
+En `documentacion/estado_del_proyecto/DECISIONES.md`:
+- **D-02 a D-06:** sin Whisper, un vídeo por uso, sin integración con Claude/MCP, Markdown y limpieza opcionales.
+- **D-09 a D-11:** raíz mínima con el código en `programa/`, lanzador único con servidor oculto y autocierre, y destino elegido solo con el selector nativo.
 
 ## Local
 Si existe `CLAUDE.local.md`, léelo (rutas y datos de esta máquina; no se versiona).

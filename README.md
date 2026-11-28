@@ -1,28 +1,43 @@
 # Extractor de Transcripciones de YouTube
 
-Extrae la transcripción oficial de un vídeo de YouTube, **sin API key** y en su **idioma original**, y la guarda en una carpeta con el título del vídeo. Si el vídeo tiene **capítulos**, el texto se divide por capítulos.
+Convierte un vídeo de YouTube en texto: la transcripción oficial, en el **idioma original** del vídeo, **dividida por capítulos** si los tiene. Sin claves de API, todo en tu equipo.
 
 ## Cómo usarlo
 
-1. Instala [Python](https://www.python.org/) y marca «Add Python to PATH».
-2. Haz doble clic en **`INICIAR_INTERFAZ.bat`**.
-3. Pega el enlace del vídeo y pulsa **Transcribir**.
+1. Ten [Python](https://www.python.org/) instalado (marca «Add Python to PATH» al instalarlo).
+2. Haz doble clic en **`Transcribir video de YouTube.bat`**.
+3. En el navegador:
+   - pega el enlace del vídeo;
+   - comprueba en la vista previa que es el que quieres;
+   - elige qué guardar y dónde;
+   - pulsa **Transcribir**.
 
-📖 Guía completa, uso por consola y solución de problemas: [`INSTRUCCIONES.md`](documentacion/guias_y_contexto/INSTRUCCIONES.md).
+La primera vez instala solo lo que falte. Cuando termines, pulsa **Cerrar programa** o cierra la pestaña: se apaga solo al rato.
 
 ## Qué obtienes
 
-Siempre, en `transcripciones/<título del vídeo>/`:
-- **`..._CON_TIEMPOS.txt`:** `[00:00] Texto...` línea a línea, como el panel de YouTube.
-- **`..._SIN_TIEMPOS.txt`:** texto continuo en párrafos, ideal para leer o pasar a una IA.
+Una carpeta con el título del vídeo, por defecto dentro de `transcripciones/`, con:
+- **Siempre**, dos textos:
+  - uno con el minuto de cada frase, como el panel de YouTube;
+  - otro seguido, en párrafos, para leer o pasar a una IA.
+- **Si quieres**, más formatos y una limpieza del texto:
+  - Markdown con enlaces a cada minuto;
+  - subtítulos SRT y VTT;
+  - datos JSON;
+  - un archivo por capítulo;
+  - la descripción del vídeo;
+  - quitar `[Music]`, ♪ y `>>` del texto.
 
-Opcionales: **Markdown** con índice y enlaces de tiempo, **SRT**, **VTT**, **JSON**, **un archivo por capítulo** y **descripción**. También puedes **limpiar** `[Music]`, ♪ y `>>` del texto.
+En la propia página tienes también una **Biblioteca** con buscador (también dentro del texto) y un **modo lectura**.
 
-## La interfaz
+📖 Guía completa, consola y solución de problemas: [`documentacion/guias_y_contexto/INSTRUCCIONES.md`](documentacion/guias_y_contexto/INSTRUCCIONES.md).
 
-- **Transcribir** un vídeo pegando su enlace.
-- **Biblioteca** con buscador, que también mira dentro del texto.
-- **Modo lectura** con índice de capítulos, tiempo de lectura y tamaño de letra.
-- **Copiar** el texto con un botón.
+## Qué hay en esta carpeta
 
-Funciona solo en tu equipo: no se publica en la red.
+| | |
+|---|---|
+| `Transcribir video de YouTube.bat` | El programa: doble clic aquí |
+| `transcripciones/` | Tus transcripciones |
+| `documentacion/` | Guía de uso y documentación técnica |
+| `programa/` | El código (no hace falta tocarlo) |
+| `AGENTS.md` | Instrucciones para asistentes de IA que trabajen en el proyecto |

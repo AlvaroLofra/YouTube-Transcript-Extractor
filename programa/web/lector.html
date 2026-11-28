@@ -12,15 +12,21 @@
   article { font-size:var(--fs,1.05rem); line-height:1.75; }
   article h2 { margin-top:2em; font-size:1.2em; scroll-margin-top:12px; }
   article h2 a { color:var(--muted); font-size:.7em; margin-left:8px; text-decoration:none; }
-  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 20px; color:var(--muted); font-size:.92rem; }
+  .bar { display:flex; gap:8px 16px; flex-wrap:wrap; align-items:center; margin:12px 0 20px; color:var(--muted); font-size:.92rem; }
+  .tools { gap:8px; }
+  h1#title { font-size:1.6rem; font-stretch:93%; }
   @media (max-width:760px) { .layout { grid-template-columns:1fr; } nav.toc { position:static; max-height:200px; } }
 </style>
 </head>
 <body><main>
-  <a class="btn" href="/">← Volver</a>
-  <h1 id="title" style="margin-top:16px"></h1>
+  <header class="top">
+    <a class="brand" href="/">Extractor de transcripciones</a>
+    <a class="btn" href="/">Volver</a>
+    <button class="quit" type="button" data-quit>Cerrar programa</button>
+  </header>
+  <h1 id="title"></h1>
   <div class="bar" id="meta"></div>
-  <div class="bar">
+  <div class="bar tools">
     <button class="sec" id="smaller" type="button" aria-label="Letra más pequeña">A−</button>
     <button class="sec" id="bigger" type="button" aria-label="Letra más grande">A+</button>
     <button class="sec" id="copy" type="button">Copiar todo</button>
@@ -29,8 +35,8 @@
   <div class="layout"><nav class="toc" id="toc" aria-label="Capítulos"></nav><article id="doc"></article></div>
   <p id="err" class="hint" hidden></p>
 </main>
+<script src="/static/comun.js"></script>
 <script>
-const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const q = (params.get('q') || '').trim();
 
@@ -60,12 +66,13 @@ function addText(parent, text) {  // texto con las coincidencias de la búsqueda
 }
 
 (async () => {
-  const r = await fetch('/api/doc?folder=' + encodeURIComponent(params.get('folder') || ''));
+  const r = await fetch('/api/doc?' + new URLSearchParams({ folder: params.get('folder') || '', root: params.get('root') || '0' }));
   const d = await r.json();
   if (!r.ok) { $('err').hidden = false; $('err').textContent = d.error; return; }
   document.title = d.title;
   $('title').textContent = d.title;
-  $('meta').textContent = [d.channel, d.date, d.duration, `${d.words.toLocaleString('es')} palabras · ≈ ${d.minutes} min de lectura`].filter(Boolean).join(' · ');
+  $('meta').replaceChildren(...[d.channel, d.date, d.duration, `${d.words.toLocaleString('es')} palabras`, `unos ${d.minutes} min de lectura`]
+    .filter(Boolean).map(t => el('span', { textContent: t })));
   let hits = 0, all = [];
   d.sections.forEach((s, i) => {
     if (s.title) {

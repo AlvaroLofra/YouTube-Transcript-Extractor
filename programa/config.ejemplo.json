@@ -22,8 +22,8 @@
   "_retry_delay": "Reintentos ante fallos de red y segundos de espera entre vídeos en modo lote (--batch)",
 
   "proxy": null,
-  "_proxy": "Solo si YouTube bloquea tu IP: \"http://usuario:clave@host:puerto\" (HTTP/HTTPS, no SOCKS)",
+  "_proxy": "Solo si YouTube bloquea tu IP: \"http://usuario:clave@host:puerto\" o \"socks5://usuario:clave@host:puerto\"",
 
   "output_dir": null,
-  "_output_dir": "null = carpeta transcripciones/ junto al programa"
+  "_output_dir": "null = carpeta transcripciones/ de la carpeta principal del proyecto (la de siempre en la página)"
 }

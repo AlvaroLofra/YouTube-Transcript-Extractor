@@ -2,16 +2,17 @@
 """
 Script para compilar el Extractor de Transcripciones de YouTube en ejecutables Windows (.exe).
 Requiere PyInstaller (incluido en requirements-dev.txt).
-Genera en dist/:
+Genera en programa/dist/ (ignorado por Git):
   - Extractor.exe (consola interactiva y línea de comandos)
   - Interfaz.exe (servidor web local con interfaz en navegador)
+Los .exe guardan config.json y transcripciones/ junto a sí mismos.
 """
 
 import sys
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent   # programa/
 
 
 def build():

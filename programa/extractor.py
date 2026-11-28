@@ -12,7 +12,8 @@ Siempre genera dos versiones:
 Si el vídeo tiene capítulos, ambas se dividen por capítulos.
 
 Opcionales (formats): md, srt, vtt, json, capitulos (un .txt por capítulo), descripcion.
-Módulos: ytpage.py (página de YouTube) · formatos.py (formatos de salida) · interfaz.py (web local).
+Módulos: ytpage.py (página de YouTube) · formatos.py (formatos de salida) · cli.py (consola)
+· interfaz.py + biblioteca.py (web local) · lanzador.py (arranque para el usuario final).
 """
 
 import sys
@@ -20,7 +21,7 @@ import re
 import json
 import time
 from pathlib import Path
-from typing import List, Dict, Tuple, Optional, Any, Iterable
+from typing import List, Dict, Tuple, Optional, Any, Iterable, Callable
 
 try:
     from youtube_transcript_api import (
@@ -57,10 +58,15 @@ from formatos import (  # noqa: F401
     clean_snippets,
 )
 
-APP_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+# El código vive en programa/; los resultados, en transcripciones/ junto a programa/ (en la raíz del proyecto).
+# En el .exe compilado, config.json y transcripciones/ van junto al .exe.
+FROZEN = getattr(sys, "frozen", False)
+APP_ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+PROJECT_ROOT = APP_ROOT if FROZEN else APP_ROOT.parent
 CONFIG_PATH = APP_ROOT / "config.json"
-DEFAULT_OUT_DIR = APP_ROOT / "transcripciones"
+DEFAULT_OUT_DIR = PROJECT_ROOT / "transcripciones"
 VALID_FORMATS = ("md", "srt", "vtt", "json", "capitulos", "descripcion")
+PROGRESS_STEPS = ("Leyendo datos del vídeo", "Descargando la transcripción", "Buscando capítulos", "Guardando archivos")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "lang": None,                                  # None = idioma original del vídeo
@@ -179,28 +185,7 @@ def fetch_transcript_data(
     Obtiene los segmentos de la transcripción. Sin `preferred_languages`, el idioma original.
     Retorna (descripcion_idioma, codigo_idioma, snippets).
     """
-    api = _make_api()
-
-    try:
-        transcript_list = _with_retries(lambda: api.list(video_id), retries)
-    except TranscriptsDisabled:
-        raise RuntimeError(f"El vídeo {video_id} tiene las transcripciones desactivadas por el autor.")
-    except AgeRestricted:
-        raise RuntimeError(f"El vídeo {video_id} tiene restricción de edad y no se puede leer sin iniciar sesión "
-                           "(limitación conocida de la librería).")
-    except VideoUnavailable:
-        raise RuntimeError(f"El vídeo {video_id} no está disponible (privado, eliminado o con restricción geográfica).")
-    except InvalidVideoId:
-        raise RuntimeError(f"El ID del vídeo '{video_id}' no es válido.")
-    except (IpBlocked, RequestBlocked):
-        raise RuntimeError("YouTube está bloqueando las peticiones desde esta conexión. Espera un rato, "
-                           "cambia de red o configura un proxy (--proxy / config.json).")
-    except Exception as e:
-        raise RuntimeError(f"Error al conectar con YouTube para {video_id}: {e}")
-
-    available = list(transcript_list)
-    if not available:
-        raise RuntimeError(f"No se encontró ninguna transcripción disponible para el vídeo {video_id}.")
+    transcript_list, available = _list_transcripts(video_id, retries)
 
     if preferred_languages:
         try:
@@ -226,9 +211,48 @@ def fetch_transcript_data(
     if not snippets:
         raise RuntimeError(f"La transcripción para {video_id} está vacía.")
 
-    lang_desc = f"{transcript.language} ({transcript.language_code})" + (
+    return describe_transcript(transcript), transcript.language_code, snippets
+
+
+def describe_transcript(transcript: Any) -> str:
+    return f"{transcript.language} ({transcript.language_code})" + (
         " [Auto-generada]" if transcript.is_generated else " [Manual]")
-    return lang_desc, transcript.language_code, snippets
+
+
+def _list_transcripts(video_id: str, retries: int = 3) -> Tuple[Any, List[Any]]:
+    """Pistas de subtítulos del vídeo. Traduce los errores de la librería a mensajes claros (RuntimeError)."""
+    api = _make_api()
+    try:
+        transcript_list = _with_retries(lambda: api.list(video_id), retries)
+    except TranscriptsDisabled:
+        raise RuntimeError(f"El vídeo {video_id} tiene las transcripciones desactivadas por el autor.")
+    except AgeRestricted:
+        raise RuntimeError(f"El vídeo {video_id} tiene restricción de edad y no se puede leer sin iniciar sesión "
+                           "(limitación conocida de la librería).")
+    except VideoUnavailable:
+        raise RuntimeError(f"El vídeo {video_id} no está disponible (privado, eliminado o con restricción geográfica).")
+    except InvalidVideoId:
+        raise RuntimeError(f"El ID del vídeo '{video_id}' no es válido.")
+    except (IpBlocked, RequestBlocked):
+        raise RuntimeError("YouTube está bloqueando las peticiones desde esta conexión. Espera un rato, "
+                           "cambia de red o configura un proxy (--proxy / config.json).")
+    except Exception as e:
+        raise RuntimeError(f"Error al conectar con YouTube para {video_id}: {e}")
+
+    available = list(transcript_list)
+    if not available:
+        raise RuntimeError(f"No se encontró ninguna transcripción disponible para el vídeo {video_id}.")
+    return transcript_list, available
+
+
+def original_transcript_info(video_id: str, retries: int = 3) -> Dict[str, Any]:
+    """Para la vista previa: qué pista se usaría (idioma original), sin descargar el texto. No lanza excepciones."""
+    try:
+        _, available = _list_transcripts(video_id, retries)
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e)}
+    chosen = pick_original_transcript(available)
+    return {"ok": True, "lang_desc": describe_transcript(chosen), "lang_code": chosen.language_code}
 
 
 # ---------------------------------------------------------------- nombres y guardado
@@ -265,11 +289,20 @@ def _folder_videos(folder: Path) -> List[str]:
     return heads
 
 
-def already_extracted(output_dir: Path, video_id: str) -> bool:
+def find_extracted(output_dir: Path, video_id: str) -> Optional[Path]:
+    """Carpeta donde ya se guardó este vídeo dentro de output_dir, o None."""
+    output_dir = Path(output_dir)
     if not output_dir.is_dir():
-        return False
+        return None
     needle = f"v={video_id}\n"
-    return any(needle in h for sub in output_dir.iterdir() if sub.is_dir() for h in _folder_videos(sub))
+    for sub in output_dir.iterdir():
+        if sub.is_dir() and any(needle in h for h in _folder_videos(sub)):
+            return sub
+    return None
+
+
+def already_extracted(output_dir: Path, video_id: str) -> bool:
+    return find_extracted(output_dir, video_id) is not None
 
 
 def _resolve_folder(output_dir: Path, folder_name: str, video_id: str) -> Path:
@@ -359,28 +392,37 @@ def process_youtube_video(
     folder_pattern: str = "{title}",
     filename_pattern: str = "[{channel}] {title}_{id}",
     retries: int = 3,
+    progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> Dict[str, Any]:
-    """Pipeline integral para un vídeo. `save_json=True` equivale a añadir "json" a `formats`."""
+    """
+    Pipeline integral para un vídeo. `save_json=True` equivale a añadir "json" a `formats`.
+    `progress(paso, total, texto)`, si se da, se llama al empezar cada uno de los PROGRESS_STEPS.
+    """
+    def step(n: int) -> None:
+        if progress:
+            progress(n, len(PROGRESS_STEPS), PROGRESS_STEPS[n - 1])
+
     chosen = normalize_formats(formats)
     if save_json and "json" not in chosen:
         chosen.append("json")
 
+    step(1)
     video_id = extract_video_id(url_or_id)
     metadata: Dict[str, Any] = dict(get_video_metadata(video_id))
+    step(2)
     lang_desc, lang_code, raw_snippets = fetch_transcript_data(
         video_id=video_id, preferred_languages=preferred_languages, translate_to=translate_to, retries=retries)
 
+    step(3)
     page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
-    if metadata.pop("fallback", False) and page["title"]:
-        metadata["title"], metadata["author"] = page["title"], page["author"] or metadata["author"]
-    for key in ("upload_date", "duration_seconds", "views"):
-        metadata[key] = page[key]
+    _merge_page_metadata(metadata, page)
     chapters = page["chapters"]
 
     snippets = clean_snippets(raw_snippets) if clean else raw_snippets
     if not snippets:
         raise RuntimeError("Tras la limpieza no queda texto: desactiva la limpieza para este vídeo.")
 
+    step(4)
     folder, files, chapter_files = save_outputs(
         video_id=video_id, metadata=metadata, raw_snippets=raw_snippets, snippets=snippets,
         lang_desc=lang_desc, lang_code=lang_code, chapters=chapters, output_dir=Path(output_dir),
@@ -403,6 +445,37 @@ def process_youtube_video(
     }
 
 
+def _merge_page_metadata(metadata: Dict[str, Any], page: Dict[str, Any]) -> None:
+    """Completa los metadatos de oEmbed con los de la página (fecha, duración, vistas; título si oEmbed falló)."""
+    if metadata.pop("fallback", False) and page["title"]:
+        metadata["title"], metadata["author"] = page["title"], page["author"] or metadata["author"]
+    for key in ("upload_date", "duration_seconds", "views"):
+        metadata[key] = page[key]
+
+
+def preview_video(url_or_id: str, retries: int = 3) -> Dict[str, Any]:
+    """
+    Datos para enseñar el vídeo antes de transcribirlo: título, canal, fecha, duración, vistas, capítulos
+    y qué subtítulos se usarían. No descarga el texto ni guarda nada.
+    Solo lanza ValueError si el enlace no es de YouTube; un vídeo sin subtítulos se indica en `transcript`.
+    """
+    video_id = extract_video_id(url_or_id)
+    metadata: Dict[str, Any] = dict(get_video_metadata(video_id))
+    page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
+    _merge_page_metadata(metadata, page)
+    return {
+        "video_id": video_id,
+        "title": metadata["title"],
+        "author": metadata["author"],
+        "upload_date": metadata["upload_date"],
+        "duration_seconds": metadata["duration_seconds"],
+        "views": metadata["views"],
+        "chapters": page["chapters"],
+        "transcript": original_transcript_info(video_id, retries),
+        "warnings": page["warnings"],
+    }
+
+
 def run_options(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Opciones de process_youtube_video a partir de la configuración."""
     return dict(
@@ -413,14 +486,34 @@ def run_options(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------- consola y CLI
-from cli import (  # noqa: F401  (re-exportados para compatibilidad total de API y CLI)
-    get_clipboard_text,
-    print_result,
-    build_parser,
-    resolve_config,
-    interactive_mode,
-    main,
-)
+def build_parser():
+    from cli import build_parser as _fn
+    return _fn()
+
+
+def resolve_config(args):
+    from cli import resolve_config as _fn
+    return _fn(args)
+
+
+def print_result(res: Dict[str, Any]) -> None:
+    from cli import print_result as _fn
+    return _fn(res)
+
+
+def interactive_mode(cfg: Dict[str, Any], out_dir: Path):
+    from cli import interactive_mode as _fn
+    return _fn(cfg, out_dir)
+
+
+def get_clipboard_text() -> str:
+    from cli import get_clipboard_text as _fn
+    return _fn()
+
+
+def main():
+    from cli import main as _fn
+    return _fn()
 
 
 if __name__ == "__main__":

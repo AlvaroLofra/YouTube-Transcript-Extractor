@@ -6,7 +6,9 @@
 
 ---
 
-## 0. Estado de implementación (actualizado 2026-11-03, tras la sesión de implementación)
+## 0. Estado de implementación (actualizado 2026-11-22)
+
+> Desde el 2026-11-22 el código vive en `programa/`. Las rutas de las secciones 1–8 (p. ej. `INICIAR_INTERFAZ.bat`, `web/`) son las de entonces.
 
 **Decisiones del usuario sobre las preguntas abiertas (sección 6):**
 1. Listas/canales con página o yt-dlp → *no sabe*; **queda sin objeto** por la decisión 4.
@@ -19,7 +21,8 @@
 | :--- | :--- |
 | ✅ Hecho | **1.1** Markdown · **1.2** enlaces de tiempo (en el Markdown, en el lector y en la lista de capítulos de la interfaz) · **1.3** metadatos (fecha, duración oficial, vistas) y descripción aparte · **1.4** SRT/VTT · **1.5** un archivo por capítulo · **1.6** limpieza opcional · **1.7** frase sin cerrar pasa al capítulo siguiente (solo versión de lectura y solo con subtítulos con puntuación) · **2.3** saltar ya extraídos (en `--batch`, con `--overwrite`) · **2.4** `--retry` y `--delay` · **3.2** casillas de formato · **3.3** botón Copiar · **3.4** Biblioteca con buscador (título, canal y texto) · **3.5** modo lectura · **4.1** tests sin internet (46, más 3 `live`) · **4.2** avisos si YouTube cambia o no responde la página · **4.3** `--proxy` / `config.json` (HTTP/HTTPS y SOCKS4/SOCKS5) · **4.5** `config.json` con `config.ejemplo.json` · **4.6** patrones de carpeta y archivo + carpeta distinta si el título coincide con otro vídeo · **5.1** `.exe` con PyInstaller (`build_exe.py` y `COMPILAR_EXE.bat`) · **5.3** atajo para portapapeles (`--clipboard` y botón web) |
 | ✅ Deuda técnica saldada | `result["folder"]` separado de `result["files"]` · eliminada `DEFAULT_PREFERRED_LANGUAGES` · tests automáticos de la interfaz (incluida la protección de rutas) · título/canal de respaldo desde la página si falla oEmbed · código dividido en `extractor.py` (< 400 líneas) / `cli.py` / `ytpage.py` / `formatos.py` · commit inicial en Git · dependencias fijadas y separadas (`requirements.txt` y `requirements-dev.txt`) · verificación en lanzadores `.bat` |
-| ⛔ Descartado por tus decisiones | **2.1, 2.2, 2.5, 2.6, 2.7** (listas, canales, resumen de lote, fusión, sincronización: un vídeo por uso) · **3.1** progreso/cancelar/reintentar fallidos (solo tiene sentido en lotes) · **5.2** servidor MCP (sin integración con Claude) |
+| ✅ Hecho el 2026-11-22 (petición nueva del usuario) | **Barra de progreso** por pasos reales para un vídeo (parte de 3.1) · **vista previa** del vídeo antes de transcribir (incrustado, datos, idioma, «ya transcrito») · **carpeta de destino** elegible · **lanzador único** sin ventana con autocierre · raíz limpia con el código en `programa/` (D-09 a D-11) |
+| ⛔ Descartado por tus decisiones | **2.1, 2.2, 2.5, 2.6, 2.7** (listas, canales, resumen de lote, fusión, sincronización: un vídeo por uso) · **3.1** cancelar/reintentar fallidos (solo tiene sentido en lotes) · **5.2** servidor MCP (sin integración con Claude) |
 | ⏸ Futuras mejoras registradas | **3.6** vista previa con selección de capítulos a guardar (poco valor con un vídeo por uso y el archivo por capítulo ya disponible) · **4.4** vídeos con restricción de edad (bloqueo externo de cookies sin resolver en la librería base; documentado con mensaje de error claro) |
 
 **Comprobado de verdad con el vídeo de Bro Code (4 h 02 min, 42 capítulos):** todos los formatos generados, fecha 2023-05-31, duración 04:02:42, 6,4 M vistas leídas de la página, 5 etiquetas `[Music]` eliminadas con la limpieza (y conservadas en el JSON), 42 archivos de capítulo; en el navegador, opciones, biblioteca, búsqueda y lector funcionando.

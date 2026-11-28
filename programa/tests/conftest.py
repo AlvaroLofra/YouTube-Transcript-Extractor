@@ -50,4 +50,6 @@ def offline_video(monkeypatch):
     monkeypatch.setattr(extractor, "fetch_transcript_data",
                         lambda *a, **k: ("Spanish (es) [Manual]", "es", [dict(s) for s in SNIPPETS]))
     monkeypatch.setattr(ytpage, "fetch_watch_page", lambda vid: make_page())
+    monkeypatch.setattr(extractor, "original_transcript_info",
+                        lambda vid, retries=3: {"ok": True, "lang_desc": "Spanish (es) [Manual]", "lang_code": "es"})
     return VIDEO_ID

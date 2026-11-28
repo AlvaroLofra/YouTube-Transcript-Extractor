@@ -177,6 +177,29 @@ def test_same_title_different_video_gets_its_own_folder(offline_video, tmp_path)
     assert other["folder"].name == "Curso de prueba (BBBBBBBBBBB)"
     assert extractor.already_extracted(tmp_path, "AAAAAAAAAAA") and extractor.already_extracted(tmp_path, "BBBBBBBBBBB")
     assert not extractor.already_extracted(tmp_path, "CCCCCCCCCCC")
+    assert extractor.find_extracted(tmp_path, "BBBBBBBBBBB") == other["folder"]
+    assert extractor.find_extracted(tmp_path, "CCCCCCCCCCC") is None
+    assert extractor.find_extracted(tmp_path / "no-existe", "AAAAAAAAAAA") is None
+
+
+def test_progress_steps_are_reported_in_order(offline_video, tmp_path):
+    seen = []
+    extractor.process_youtube_video(VIDEO_ID, tmp_path, progress=lambda *a: seen.append(a))
+    assert seen == [(i, 4, label) for i, label in enumerate(extractor.PROGRESS_STEPS, 1)]
+
+
+def test_preview_video_does_not_save_anything(offline_video, tmp_path):
+    p = extractor.preview_video(f"https://youtu.be/{VIDEO_ID}")
+    assert p["title"] == "Curso de prueba" and p["upload_date"] == "2024-02-03" and p["views"] == 1234
+    assert p["chapters"] == CHAPTERS and p["transcript"]["ok"] and p["warnings"] == []
+    with pytest.raises(ValueError):
+        extractor.preview_video("https://google.com/x")
+
+
+def test_results_go_next_to_the_program_folder():
+    """El código vive en programa/; transcripciones/ queda en la carpeta principal del proyecto."""
+    assert extractor.APP_ROOT.name == "programa" and extractor.CONFIG_PATH.parent == extractor.APP_ROOT
+    assert extractor.DEFAULT_OUT_DIR == extractor.APP_ROOT.parent / "transcripciones"
 
 
 def test_process_warns_when_page_unreadable(offline_video, tmp_path, monkeypatch):
@@ -248,6 +271,16 @@ def test_fetch_maps_errors_to_friendly_messages(monkeypatch):
     monkeypatch.setattr(extractor, "_make_api", lambda: _Api())
     with pytest.raises(RuntimeError, match="ninguna transcripción"):
         extractor.fetch_transcript_data(VIDEO_ID)
+
+
+def test_original_transcript_info_for_preview(monkeypatch):
+    api = _Api([_Tr("es-419", False), _Tr("en", True)])
+    monkeypatch.setattr(extractor, "_make_api", lambda: api)
+    info = extractor.original_transcript_info(VIDEO_ID)
+    assert info == {"ok": True, "lang_desc": "EN (en) [Auto-generada]", "lang_code": "en"}
+    monkeypatch.setattr(extractor, "_make_api", lambda: _Api(error=TranscriptsDisabled(VIDEO_ID)))
+    info = extractor.original_transcript_info(VIDEO_ID)                              # no lanza: lo dice
+    assert info["ok"] is False and "desactivadas" in info["error"]
 
 
 def test_retries_network_errors_but_not_definitive_ones(monkeypatch):
