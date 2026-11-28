@@ -1,4 +1,4 @@
-# Pruebas automáticas en cada cambio: estilo (ruff), tests sin conexión y vulnerabilidades (pip-audit).
+# Pruebas automáticas en cada cambio: estilo (ruff), tests sin conexión (Windows y Linux) y vulnerabilidades (pip-audit).
 name: Pruebas
 
 on:
@@ -11,12 +11,20 @@ permissions:
 
 jobs:
   pruebas:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.14"]
+        include:
+          - os: windows-latest
+            python: "3.11"
+          - os: windows-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.14"
+          - os: ubuntu-latest
+            python: "3.12"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -32,5 +40,5 @@ jobs:
       - name: Tests sin conexión
         run: python -m pytest programa -q -m "not live"
       - name: Vulnerabilidades conocidas (pip-audit)
-        if: matrix.python == '3.12'
+        if: matrix.os == 'windows-latest' && matrix.python == '3.12'
         run: python -m pip_audit -r programa/requirements.txt

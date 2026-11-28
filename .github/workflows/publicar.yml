@@ -1,4 +1,4 @@
-# Al subir una etiqueta vX.Y.Z: comprueba, compila Transcriptor.exe, lo prueba y lo publica en Releases.
+# Al subir una etiqueta vX.Y.Z: comprueba, compila los portables (Windows, macOS y Linux), los prueba y los publica en Releases.
 name: Publicar versión
 
 on:
@@ -9,9 +9,19 @@ permissions:
   contents: write
 
 jobs:
-  exe:
-    runs-on: windows-latest
-    timeout-minutes: 20
+  compilar:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            tag: windows
+          - os: macos-latest
+            tag: macos
+          - os: ubuntu-latest
+            tag: linux
     env:
       TAG: ${{ github.ref_name }}
     steps:
@@ -22,38 +32,80 @@ jobs:
       - name: Instalar dependencias
         run: python -m pip install -r programa/requirements-dev.txt
       - name: La etiqueta coincide con version.py
-        shell: pwsh
+        shell: python
         run: |
-          $v = python -c "import sys; sys.path.insert(0, 'programa'); from version import __version__; print(__version__)"
-          if ("v$v" -ne $env:TAG) { throw "La etiqueta $env:TAG no coincide con programa/version.py ($v)" }
+          import os, sys
+          sys.path.insert(0, "programa")
+          from version import __version__
+          tag = os.environ["TAG"]
+          if f"v{__version__}" != tag:
+              raise SystemExit(f"La etiqueta {tag} no coincide con programa/version.py ({__version__})")
       - name: Estilo y tests
         run: |
           python -m ruff check programa
           python -m pytest programa -q -m "not live"
-      - name: Compilar Transcriptor.exe y el .zip
+      - name: Compilar ejecutable portable y paquete
         run: python programa/herramientas/build_exe.py
-      - name: Prueba de humo del .exe (arranca, responde y se cierra)
-        shell: pwsh
+      - name: Prueba de humo del ejecutable (arranca, responde y se cierra)
+        shell: python
         run: |
-          $dir = "programa/dist/Transcriptor"
-          Start-Process "$dir/Transcriptor.exe" -ArgumentList "--no-browser"
-          $port = $null
-          for ($i = 0; $i -lt 60 -and -not $port; $i++) {
-            Start-Sleep -Milliseconds 500
-            try {
-              $p = (Get-Content "$dir/.puerto" -Raw | ConvertFrom-Json).port
-              $r = Invoke-RestMethod -Uri "http://127.0.0.1:$p/api/ping" -NoProxy
-              if ($r.app -eq "extractor-transcripciones") { $port = $p }
-            } catch {}
-          }
-          if (-not $port) { Get-Content "$dir/registro.log"; throw "Transcriptor.exe no respondió" }
-          Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/shutdown" -ContentType "application/json" -Body "{}" -NoProxy
+          import json, subprocess, sys, time, urllib.request
+          from pathlib import Path
+
+          app_dir = Path("programa/dist/Transcriptor")
+          exe = app_dir / ("Transcriptor.exe" if sys.platform == "win32" else "Transcriptor")
+          proc = subprocess.Popen([str(exe), "--no-browser"])
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          port = None
+          for _ in range(60):
+              time.sleep(0.5)
+              pfile = app_dir / ".puerto"
+              if not pfile.is_file():
+                  continue
+              try:
+                  p = json.loads(pfile.read_text(encoding="utf-8"))["port"]
+                  with opener.open(f"http://127.0.0.1:{p}/api/ping", timeout=1) as r:
+                      if json.loads(r.read())["app"] == "extractor-transcripciones":
+                          port = p
+                          break
+              except Exception:
+                  pass
+          if not port:
+              log = app_dir / "registro.log"
+              if log.is_file():
+                  print(log.read_text(encoding="utf-8", errors="replace"))
+              proc.kill()
+              raise SystemExit("El ejecutable no respondió a /api/ping")
+          req = urllib.request.Request(
+              f"http://127.0.0.1:{port}/api/shutdown",
+              data=b"{}",
+              headers={"Content-Type": "application/json"},
+          )
+          with opener.open(req, timeout=5) as r:
+              assert r.status == 200
+          proc.wait(timeout=15)
+      - name: Subir paquetes de esta plataforma
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.tag }}
+          path: |
+            programa/dist/*.zip
+            programa/dist/*.tar.gz
+            programa/dist/*.sha256
+
+  publicar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}   # este paso no descarga el repositorio: gh necesita saber dónde publicar
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: paquetes
+          merge-multiple: true
       - name: Publicar en Releases
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $files = (Get-ChildItem programa/dist/*.zip, programa/dist/*.sha256).FullName
-          $notes = "Descarga Transcriptor-windows.zip, descomprímelo y abre Transcriptor/Transcriptor.exe. " +
-                   "Cambios en documentacion/CHANGELOG.md. Huella SHA-256 en el archivo .sha256."
-          gh release create $env:TAG @files --title $env:TAG --notes $notes
+          notes="Descarga el paquete de tu sistema (Transcriptor-windows.zip, Transcriptor-macos.zip o Transcriptor-linux.tar.gz), descomprímelo y abre Transcriptor. Cambios en documentacion/CHANGELOG.md. Huella SHA-256 en el archivo .sha256."
+          gh release create "$TAG" paquetes/* --title "$TAG" --notes "$notes"
