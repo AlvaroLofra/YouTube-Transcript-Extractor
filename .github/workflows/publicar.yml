@@ -11,6 +11,7 @@ permissions:
 jobs:
   exe:
     runs-on: windows-latest
+    timeout-minutes: 20
     env:
       TAG: ${{ github.ref_name }}
     steps:

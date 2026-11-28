@@ -325,8 +325,9 @@ def test_launcher_detects_a_running_instance(server, tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------ revisión de código 2026-11-28
 
-def test_post_rejects_disguised_content_type_and_foreign_origin(server):
+def test_post_rejects_disguised_content_type_and_foreign_origin(server, monkeypatch):
     """Una web ajena no puede saltarse la exigencia de JSON ni enviar órdenes desde otro origen."""
+    monkeypatch.setattr(interfaz, "choose_folder_dialog", lambda initial: None)
     port = server.rsplit(":", 1)[1]
     assert call(server, "/api/shutdown", {}, content_type="text/plain;x=application/json")[0] == 415
     assert call(server, "/api/shutdown", {}, headers={"Origin": "https://evil.example"})[0] == 403

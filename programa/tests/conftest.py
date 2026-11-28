@@ -42,6 +42,21 @@ def make_page(chapters=CHAPTERS, description="Descripción con }; y llaves { rar
             f"<script>var ytInitialData = {json.dumps(data)};</script></html>")
 
 
+@pytest.fixture(autouse=True)
+def no_real_windows(monkeypatch):
+    """
+    Ningún test abre ventanas reales: el selector de carpetas bloquearía la ejecución (en CI nadie puede
+    cerrarlo) y abrir carpetas llenaría el escritorio. El test que necesite el selector lo simula él mismo.
+    """
+    import interfaz
+
+    def forbidden_dialog(initial):
+        raise AssertionError("Un test ha intentado abrir el selector de carpetas real: simúlalo con monkeypatch.")
+
+    monkeypatch.setattr(interfaz, "choose_folder_dialog", forbidden_dialog)
+    monkeypatch.setattr(interfaz.os, "startfile", lambda path: None, raising=False)
+
+
 @pytest.fixture
 def offline_video(monkeypatch):
     """Sustituye todo lo que usa la red por datos locales."""
