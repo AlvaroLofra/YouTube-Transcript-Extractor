@@ -16,12 +16,18 @@ Section = Tuple[Optional[Chapter], List[Snippet]]
 SENTENCE_END = (".", "?", "!", "…", '"', "”", "♪")
 
 
+# Nombres que Windows reserva para dispositivos (da igual la extensión o las mayúsculas)
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{n}" for p in ("COM", "LPT") for n in "123456789¹²³"}
+
+
 def sanitize_filename(name: str, max_length: int = 100) -> str:
-    """Elimina caracteres ilegales en Windows/Linux para nombres de fichero."""
-    sanitized = re.sub(r'[\\/*?:"<>|]', "", name)
+    """Elimina caracteres ilegales en Windows/Linux y evita los nombres reservados de Windows."""
+    sanitized = re.sub(r'[\\/*?:"<>|\x00-\x1f\x7f]', "", name)
     sanitized = re.sub(r"\s+", " ", sanitized).strip()
     if len(sanitized) > max_length:
         sanitized = sanitized[:max_length].rstrip()
+    if sanitized.split(".")[0].strip().upper() in _RESERVED:
+        sanitized = "_" + sanitized
     return sanitized or "video"
 
 

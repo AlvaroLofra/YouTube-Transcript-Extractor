@@ -102,12 +102,24 @@ const OPTIONS = [
   ['descripcion', 'Descripción del vídeo', 'El texto que el autor puso debajo del vídeo.'],
 ];
 const STEPS = ['Leyendo datos del vídeo', 'Descargando la transcripción', 'Buscando capítulos', 'Guardando archivos'];
-const ID_RE = /(?:v=|\/v\/|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})|^([A-Za-z0-9_-]{11})$/;
-
 const state = { id: '', preview: null, dest: 0, defaultPath: '', result: null };
 window.transcribing = false;
 
-const videoId = text => { const m = text.trim().match(ID_RE); return m ? (m[1] || m[2]) : ''; };
+// Mismas reglas que extractor.extract_video_id: solo enlaces de YouTube y sin recortar IDs con letras de más.
+const YT_HOSTS = ['youtube.com', 'youtu.be', 'youtube-nocookie.com'];
+function videoId(text) {
+  text = text.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  try {
+    const u = new URL(text.includes('://') ? text : 'https://' + text);
+    const host = u.hostname.toLowerCase();
+    if (!YT_HOSTS.some(d => host === d || host.endsWith('.' + d))) return '';
+    const m = host === 'youtu.be'
+      ? u.pathname.match(/^\/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/)
+      : (u.pathname + '?' + u.search.slice(1)).match(/(?:[?&]v=|^\/v\/|^\/embed\/|^\/shorts\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);
+    return m ? m[1] : '';
+  } catch { return ''; }
+}
 const fmtViews = n => n == null ? '' : n >= 1e6 ? (n / 1e6).toLocaleString('es', { maximumFractionDigits:1 }) + ' M'
   : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('es') + ' mil' : n.toLocaleString('es');
 const fmtDate = iso => { if (!iso) return ''; const d = new Date(iso + 'T12:00:00');
@@ -140,6 +152,16 @@ function setDest(index, path) {
   state.dest = index;
   $('dest-path').textContent = path;
   $('dest-reset').hidden = index === 0;
+  existingNote();
+}
+
+// Aviso de «ya transcrito»: transcribir otra vez sustituye los archivos solo si es la misma carpeta de destino.
+function existingNote() {
+  const ex = state.preview && state.preview.existing, box = $('p-existing-text');
+  if (!ex || !box) return;
+  box.textContent = ex.root === state.dest
+    ? 'Ya transcribiste este vídeo. Si vuelves a transcribirlo, se sustituyen sus archivos en la misma carpeta.'
+    : 'Ya transcribiste este vídeo en otra carpeta. Si lo transcribes en la carpeta elegida ahora, tendrás otra copia.';
 }
 $('dest-change').onclick = async () => {
   const hint = $('dest-hint');
@@ -237,8 +259,9 @@ function fillPreview(p) {
     const open = el('button', { className:'btn', type:'button', textContent:'Abrir carpeta',
       onclick:() => post('/api/open-folder', { folder:p.existing.folder, root:p.existing.root }) });
     $('p-existing').replaceChildren(
-      el('div', { textContent:'Ya transcribiste este vídeo. Si vuelves a transcribirlo, se sobrescribe en su carpeta.' }),
+      el('div', { id:'p-existing-text' }),
       el('div', { className:'row', style:'margin-top:8px' }, read, open));
+    existingNote();
     $('p-existing').hidden = false;
   }
   setGo(p.transcript.ok, p.transcript.ok ? '' : 'Este vídeo no tiene subtítulos que se puedan descargar.',
@@ -293,7 +316,7 @@ function drawProgress(step, total, label, mode) {
 
 $('go').onclick = async () => {
   const formats = [...$('formats').querySelectorAll('input:checked')].map(c => c.value);
-  window.transcribing = true; $('go').disabled = true;
+  window.transcribing = true; $('go').disabled = true; currentStep = 0;
   $('result').hidden = true; $('progress').hidden = false;
   drawProgress(1, 4, 'Empezando…');
   try {

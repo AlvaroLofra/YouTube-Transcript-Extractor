@@ -202,9 +202,11 @@ def main():
         if not batch_file.exists():
             print(f"[ERROR] No existe el archivo de lista: {batch_file}")
             sys.exit(1)
-        urls = [l.strip() for l in batch_file.read_text(encoding="utf-8").splitlines()
-                if l.strip() and not l.startswith("#")]
+        # utf-8-sig: admite listas guardadas con el Bloc de notas (que añade una marca BOM al principio)
+        urls = [line.strip() for line in batch_file.read_text(encoding="utf-8-sig").splitlines()
+                if line.strip() and not line.strip().startswith("#")]
         print(f"Procesando {len(urls)} vídeos desde {batch_file.name}...")
+        failed = 0
         for i, u in enumerate(urls, 1):
             print(f"\n[{i}/{len(urls)}] {u}")
             try:
@@ -216,9 +218,13 @@ def main():
                 for w in res["warnings"]:
                     print(f"    [AVISO] {w}")
             except Exception as e:
+                failed += 1
                 print(f"    ✗ Falló: {e}")
             if cfg["delay"] and i < len(urls):
                 time.sleep(float(cfg["delay"]))
+        if failed:
+            print(f"\n{failed} de {len(urls)} vídeos fallaron.")
+            sys.exit(1)
         return
 
     try:

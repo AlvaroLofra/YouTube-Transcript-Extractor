@@ -28,10 +28,14 @@ DEFAULT_PORT = 8765
 START_TIMEOUT = 15.0
 
 
+# Sin proxy: urlopen usaría el del sistema (redes de empresa o universidad) y no llegaría a este equipo.
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def ping(port: int, timeout: float = 1.0) -> bool:
     """True si en ese puerto responde ESTE programa (no otro que use el mismo puerto)."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=timeout) as r:
+        with _LOCAL_OPENER.open(f"http://127.0.0.1:{port}/api/ping", timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8")).get("app") == APP_ID
     except Exception:
         return False

@@ -417,3 +417,78 @@ def test_cli_clipboard_detects_url(monkeypatch):
     cli.main()
     assert called["url"] == "https://www.youtube.com/watch?v=12345678901"
 
+
+
+# ------------------------------------------------------------------ revisión de código 2026-11-28
+
+def test_extract_video_id_is_strict():
+    """Solo enlaces de YouTube; un ID con caracteres de más no se recorta en silencio."""
+    for good in ("https://m.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ", "youtube.com/watch?v=dQw4w9WgXcQ",
+                 "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ"):
+        assert extractor.extract_video_id(good) == "dQw4w9WgXcQ", good
+    for bad in ("https://example.com/?dev=dQw4w9WgXcQ", "https://example.com/watch?v=dQw4w9WgXcQ",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQx", "https://youtu.be/dQw4w9WgXcQxyz", "dQw4w9WgXcQx"):
+        with pytest.raises(ValueError):
+            extractor.extract_video_id(bad)
+
+
+def test_requested_language_missing_uses_original_and_warns(monkeypatch):
+    api = _Api([_Tr("es-419", False), _Tr("en", False), _Tr("en", True)])
+    monkeypatch.setattr(extractor, "_make_api", lambda: api)
+    warnings = []
+    _, code, _ = extractor.fetch_transcript_data(VIDEO_ID, preferred_languages=["de"], warnings=warnings)
+    assert code == "en"                                          # el original (manual en el idioma hablado)
+    assert len(warnings) == 1 and "de" in warnings[0]
+
+
+def test_sanitize_filename_avoids_windows_reserved_names_and_control_chars():
+    assert formatos.sanitize_filename("Con") == "_Con"
+    assert formatos.sanitize_filename("aux.txt") == "_aux.txt"
+    assert formatos.sanitize_filename("COM1") == "_COM1"
+    assert formatos.sanitize_filename("Concierto") == "Concierto"
+    assert formatos.sanitize_filename("a\x00b\x07c\x1fd") == "abcd"
+
+
+def test_page_chapters_use_one_list_without_duplicates():
+    """Si la página trae los capítulos del autor y los automáticos, se usan solo los del autor."""
+    def renderer(start, title):
+        return {"chapterRenderer": {"title": {"simpleText": title}, "timeRangeStartMillis": start * 1000}}
+    data = {"markersMap": [
+        {"key": "AUTO_CHAPTERS", "value": {"chapters": [renderer(0, "Auto A"), renderer(30, "Auto B")]}},
+        {"key": "DESCRIPTION_CHAPTERS", "value": {"chapters": [renderer(0, "Intro"), renderer(20, "Medio"),
+                                                               renderer(20, "Medio")]}},
+    ]}
+    html = make_page(chapters=[]).replace('var ytInitialData = {"contents": {"panels": []}}',
+                                          "var ytInitialData = " + json.dumps(data))
+    assert ytpage.analyze_watch_page(html)["chapters"] == [{"start": 0, "title": "Intro"}, {"start": 20, "title": "Medio"}]
+
+
+def test_retranscribing_replaces_previous_files(offline_video, tmp_path, monkeypatch):
+    first = extractor.process_youtube_video(VIDEO_ID, tmp_path, formats=["srt", "capitulos"])
+    folder = first["folder"]
+    (folder / "mis notas.txt").write_text("del usuario", encoding="utf-8")
+    old_chapters = set((folder / "capitulos").iterdir())
+    assert len(old_chapters) == 3
+
+    other = [{"start": 0, "title": "Uno"}, {"start": 30, "title": "Dos"}]
+    monkeypatch.setattr(ytpage, "fetch_watch_page", lambda vid: make_page(chapters=other))
+    monkeypatch.setattr(extractor, "get_video_metadata",
+                        lambda vid: {"title": "Curso renombrado", "author": "Canal Test", "fallback": False})
+    again = extractor.process_youtube_video(VIDEO_ID, tmp_path, formats=["capitulos"])
+
+    assert again["folder"] == folder                              # misma carpeta aunque cambie el título
+    names = sorted(p.name for p in folder.iterdir() if p.is_file())
+    assert names == sorted([again["files"]["con_tiempos"].name, again["files"]["sin_tiempos"].name, "mis notas.txt"])
+    assert sorted(p.name for p in (folder / "capitulos").iterdir()) == ["01 - Uno.txt", "02 - Dos.txt"]
+
+
+def test_batch_file_with_bom_comments_and_exit_code(offline_video, tmp_path, monkeypatch, capsys):
+    import cli
+    lista = tmp_path / "lista.txt"
+    lista.write_text(f"{VIDEO_ID}\n   # comentario con espacios\nhttps://google.com/x\n", encoding="utf-8-sig")
+    monkeypatch.setattr("sys.argv", ["extractor", "-b", str(lista), "-o", str(tmp_path / "out")])
+    with pytest.raises(SystemExit) as end:
+        cli.main()
+    out = capsys.readouterr().out
+    assert end.value.code == 1                                   # un vídeo falló
+    assert "Procesando 2 vídeos" in out and "✓ 'Curso de prueba'" in out

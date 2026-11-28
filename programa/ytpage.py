@@ -109,15 +109,40 @@ def _json_after(html: str, marker: str) -> Optional[Any]:
     return None
 
 
-def _find_chapter_renderers(node: Any):
+def _chapter_lists(node: Any, key: str = ""):
+    """
+    Cada lista de capítulos de la página como (clave, [chapterRenderer]). La clave es la del `markersMap`
+    que la contiene ("DESCRIPTION_CHAPTERS", "AUTO_CHAPTERS"…), o "" si no hay.
+    """
     if isinstance(node, dict):
-        if "chapterRenderer" in node:
-            yield node["chapterRenderer"]
+        key = node["key"] if isinstance(node.get("key"), str) else key
         for v in node.values():
-            yield from _find_chapter_renderers(v)
+            yield from _chapter_lists(v, key)
     elif isinstance(node, list):
+        renderers = [v["chapterRenderer"] for v in node if isinstance(v, dict) and "chapterRenderer" in v]
+        if renderers:
+            yield key, renderers
         for v in node:
-            yield from _find_chapter_renderers(v)
+            if not (isinstance(v, dict) and "chapterRenderer" in v):
+                yield from _chapter_lists(v, key)
+
+
+def _official_chapters(data: Any) -> List[Dict[str, Any]]:
+    """Capítulos de una sola lista (la del autor si hay varias), en orden y sin repetidos."""
+    lists = list(_chapter_lists(data))
+    if not lists:
+        return []
+    renderers = next((r for k, r in lists if k == "DESCRIPTION_CHAPTERS"), lists[0][1])
+    chapters, seen = [], set()
+    for c in renderers:
+        title = (c.get("title") or {}).get("simpleText", "").strip()
+        if not title or "timeRangeStartMillis" not in c:
+            continue
+        start = int(c["timeRangeStartMillis"]) // 1000
+        if start not in seen:
+            seen.add(start)
+            chapters.append({"start": start, "title": title})
+    return sorted(chapters, key=lambda c: c["start"])
 
 
 def analyze_watch_page(html: str) -> Dict[str, Any]:
@@ -160,10 +185,10 @@ def analyze_watch_page(html: str) -> Dict[str, Any]:
             info["upload_date"] = str(date)[:10]
 
     if data is not None:
-        for c in _find_chapter_renderers(data):
-            title = c.get("title", {}).get("simpleText", "").strip()
-            if title and "timeRangeStartMillis" in c:
-                info["chapters"].append({"start": int(c["timeRangeStartMillis"]) // 1000, "title": title})
+        try:
+            info["chapters"] = _official_chapters(data)
+        except (TypeError, ValueError, AttributeError):  # formato inesperado: se prueba con la descripción
+            info["chapters"] = []
 
     if not info["chapters"]:
         description = info["description"]

@@ -107,16 +107,24 @@ def read_doc(folder: Path) -> Optional[Dict[str, Any]]:
     timed = (folder / info["files"]["con_tiempos"]).read_text(encoding="utf-8", errors="replace")
     video_id = (re.search(r"v=([\w-]{11})", info["url"]) or [None, ""])[1]
 
-    times = {}
+    # Capítulos de la versión con tiempos, en orden: (título, "MM:SS", segundos). Se emparejan por posición,
+    # no por título, porque dos capítulos pueden llamarse igual.
+    times = []
     for m in re.finditer(r"^## \[([\d:]+)\] (.+)$", timed, re.M):
         secs = 0
         for part in m.group(1).split(":"):
             secs = secs * 60 + int(part)
-        times[m.group(2).strip()] = (m.group(1), secs)
+        times.append((m.group(2).strip(), m.group(1), secs))
+
+    def chapter_time(position: int, title: str):
+        if position < len(times) and times[position][0] == title:
+            return times[position][1:]
+        return next((t[1:] for t in times if t[0] == title), None)
 
     body = plain.split("=" * 70, 1)[-1]
     sections: List[Dict[str, Any]] = []
     current: Dict[str, Any] = {"title": None, "paragraphs": []}
+    position = 0
     for block in re.split(r"\n\s*\n", body.strip()):
         block = block.strip()
         if block.startswith("## "):
@@ -124,9 +132,12 @@ def read_doc(folder: Path) -> Optional[Dict[str, Any]]:
                 sections.append(current)
             title = block[3:].strip()
             current = {"title": None if title.startswith("Transcripción Completa") else title, "paragraphs": []}
-            if current["title"] and current["title"] in times:
-                current["time"] = times[current["title"]][0]
-                current["url"] = f"https://youtu.be/{video_id}?t={times[current['title']][1]}" if video_id else ""
+            found = chapter_time(position, current["title"]) if current["title"] else None
+            if current["title"]:
+                position += 1
+            if found:
+                current["time"] = found[0]
+                current["url"] = f"https://youtu.be/{video_id}?t={found[1]}" if video_id else ""
         elif block:
             current["paragraphs"].append(block)
     if current["paragraphs"] or current["title"]:

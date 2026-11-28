@@ -22,6 +22,7 @@ import json
 import time
 from pathlib import Path
 from typing import List, Dict, Tuple, Optional, Any, Iterable, Callable
+from urllib.parse import urlparse
 
 try:
     from youtube_transcript_api import (
@@ -116,20 +117,28 @@ def load_config(path: Optional[Path] = None) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------- ID del vídeo
 
+_YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
+_ID_RE = re.compile(r"[A-Za-z0-9_-]{11}")
+# Tras el ID no puede seguir otro carácter válido de ID: así un ID con letras de más no se recorta en silencio
+_URL_ID_RE = re.compile(r"(?:[?&]v=|^/v/|^/embed/|^/shorts/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
+_SHORT_ID_RE = re.compile(r"^/([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")      # youtu.be/<ID>
+
+
 def extract_video_id(url_or_id: str) -> str:
     """
     Extrae el ID de 11 caracteres de cualquier formato de URL de YouTube.
     Soporta URLs estándar, acortadas (youtu.be), Shorts, incrustadas y IDs directos.
     """
     url_or_id = url_or_id.strip()
-    patterns = [
-        r'(?:v=|\/v\/|youtu\.be\/|\/embed\/|\/shorts\/)([a-zA-Z0-9_-]{11})',
-        r'^[a-zA-Z0-9_-]{11}$'
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, url_or_id)
+    if _ID_RE.fullmatch(url_or_id):
+        return url_or_id
+    parsed = urlparse(url_or_id if "://" in url_or_id else "https://" + url_or_id)
+    host = (parsed.hostname or "").lower()
+    if any(host == d or host.endswith("." + d) for d in _YOUTUBE_HOSTS):
+        target = parsed.path if host == "youtu.be" else parsed.path + "?" + parsed.query
+        match = (_SHORT_ID_RE if host == "youtu.be" else _URL_ID_RE).search(target)
         if match:
-            return match.group(1) if match.groups() else match.group(0)
+            return match.group(1)
     raise ValueError(f"No se pudo identificar un ID válido de YouTube en: '{url_or_id}'")
 
 
@@ -180,23 +189,30 @@ def fetch_transcript_data(
     preferred_languages: Optional[List[str]] = None,
     translate_to: Optional[str] = None,
     retries: int = 3,
+    warnings: Optional[List[str]] = None,
 ) -> Tuple[str, str, List[Dict[str, Any]]]:
     """
     Obtiene los segmentos de la transcripción. Sin `preferred_languages`, el idioma original.
-    Retorna (descripcion_idioma, codigo_idioma, snippets).
+    Retorna (descripcion_idioma, codigo_idioma, snippets). Si se da `warnings`, añade ahí los avisos.
     """
+    warnings = warnings if warnings is not None else []
     transcript_list, available = _list_transcripts(video_id, retries)
 
     if preferred_languages:
         try:
             transcript = transcript_list.find_transcript(preferred_languages)
         except NoTranscriptFound:
-            transcript = available[0]
+            transcript = pick_original_transcript(available)
+            warnings.append(f"No hay subtítulos en {', '.join(preferred_languages)}: "
+                            f"se usa el idioma original ({transcript.language_code}).")
     else:
         transcript = pick_original_transcript(available)
 
-    if translate_to and transcript.is_translatable:
-        transcript = transcript.translate(translate_to)
+    if translate_to:
+        if transcript.is_translatable:
+            transcript = transcript.translate(translate_to)
+        else:
+            warnings.append(f"YouTube no permite traducir estos subtítulos a {translate_to}: se guardan sin traducir.")
 
     try:
         fetched = _with_retries(transcript.fetch, retries)
@@ -305,6 +321,37 @@ def already_extracted(output_dir: Path, video_id: str) -> bool:
     return find_extracted(output_dir, video_id) is not None
 
 
+# Archivos que genera el programa: base + sufijo (el orden no importa). Los de capítulo, "NN - título.txt".
+OUTPUT_SUFFIXES = ("_CON_TIEMPOS.txt", "_SIN_TIEMPOS.txt", "_DATOS.json", "_DESCRIPCION.txt", ".md", ".srt", ".vtt")
+_CHAPTER_FILE_RE = re.compile(r"^\d{2,} - .+\.txt$")
+
+
+def _remove_previous_outputs(folder: Path, video_id: str) -> None:
+    """
+    Al transcribir otra vez un vídeo, borra lo que se guardó la vez anterior (también capitulos/), para que
+    no se mezclen versiones. Solo toca archivos con los nombres que genera el programa para ESE vídeo.
+    """
+    bases = []
+    for f in folder.glob("*_CON_TIEMPOS.txt"):
+        try:
+            if f"v={video_id}\n" in f.read_text(encoding="utf-8")[:1200]:
+                bases.append(f.name[:-len("_CON_TIEMPOS.txt")])
+        except OSError:
+            pass
+    if not bases:
+        return
+    for base in bases:
+        for suffix in OUTPUT_SUFFIXES:
+            (folder / (base + suffix)).unlink(missing_ok=True)
+    chapters_dir = folder / "capitulos"
+    if chapters_dir.is_dir():
+        for f in chapters_dir.iterdir():
+            if f.is_file() and _CHAPTER_FILE_RE.match(f.name):
+                f.unlink()
+        if not any(chapters_dir.iterdir()):
+            chapters_dir.rmdir()
+
+
 def _resolve_folder(output_dir: Path, folder_name: str, video_id: str) -> Path:
     """Si ya existe una carpeta con ese nombre con transcripciones de OTRO vídeo, añade el ID."""
     folder = output_dir / folder_name
@@ -332,11 +379,13 @@ def save_outputs(
     """
     Guarda todo en una carpeta propia del vídeo. `raw_snippets` va al JSON; `snippets` (limpios o no)
     a los demás formatos. Devuelve (carpeta, archivos, nombres de los archivos por capítulo).
+    Si el vídeo ya estaba guardado en output_dir, se reutiliza su carpeta y se sustituyen sus archivos.
     """
     formats = set(normalize_formats(formats))
     folder_name, base = build_names(metadata, video_id, folder_pattern, filename_pattern)
-    folder = _resolve_folder(output_dir, folder_name, video_id)
+    folder = find_extracted(output_dir, video_id) or _resolve_folder(output_dir, folder_name, video_id)
     folder.mkdir(parents=True, exist_ok=True)
+    _remove_previous_outputs(folder, video_id)
 
     def write(name: str, content: str) -> Path:
         path = folder / name
@@ -410,8 +459,10 @@ def process_youtube_video(
     video_id = extract_video_id(url_or_id)
     metadata: Dict[str, Any] = dict(get_video_metadata(video_id))
     step(2)
+    warnings: List[str] = []
     lang_desc, lang_code, raw_snippets = fetch_transcript_data(
-        video_id=video_id, preferred_languages=preferred_languages, translate_to=translate_to, retries=retries)
+        video_id=video_id, preferred_languages=preferred_languages, translate_to=translate_to, retries=retries,
+        warnings=warnings)
 
     step(3)
     page = ytpage.analyze_watch_page(ytpage.fetch_watch_page(video_id))
@@ -441,7 +492,7 @@ def process_youtube_video(
         "folder": folder,
         "files": files,
         "chapter_files": chapter_files,
-        "warnings": page["warnings"],
+        "warnings": warnings + page["warnings"],
     }
 
 

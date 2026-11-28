@@ -316,6 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
+    def _origin_ok(self) -> bool:
+        """Contra peticiones enviadas por otras webs (CSRF): si el navegador indica el origen, debe ser esta página."""
+        origin = self.headers.get("Origin")
+        port = self.server.server_address[1]
+        return origin is None or origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
     def do_GET(self):
         if not self._host_ok():
             self._send(403, "Prohibido", "text/plain; charset=utf-8")
@@ -381,13 +387,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, "Prohibido", "text/plain; charset=utf-8")
             return
         touch()
-        # Exigir JSON obliga al navegador a hacer preflight CORS: otras webs no pueden llamar a esta API.
-        if "application/json" not in self.headers.get("Content-Type", ""):
+        # Exigir JSON (el tipo exacto, no un texto que lo contenga) obliga al navegador a hacer preflight CORS,
+        # y el origen se comprueba aparte: otras webs no pueden llamar a esta API.
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             self._json(415, {"error": "Se requiere application/json"})
+            return
+        if not self._origin_ok():
+            self._json(403, {"error": "Origen no permitido"})
             return
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
+            self._json(400, {"error": "JSON no válido"})
+            return
+        if not isinstance(body, dict):
             self._json(400, {"error": "JSON no válido"})
             return
         routes = {"/api/open-folder": self._open_folder, "/api/extract": self._extract,

@@ -319,3 +319,37 @@ def test_launcher_detects_a_running_instance(server, tmp_path, monkeypatch):
     assert lanzador.running_port() == port
     port_file.write_text("basura", encoding="utf-8")
     assert lanzador.running_port() is None
+
+
+# ------------------------------------------------------------------ revisión de código 2026-11-28
+
+def test_post_rejects_disguised_content_type_and_foreign_origin(server):
+    """Una web ajena no puede saltarse la exigencia de JSON ni enviar órdenes desde otro origen."""
+    port = server.rsplit(":", 1)[1]
+    assert call(server, "/api/shutdown", {}, content_type="text/plain;x=application/json")[0] == 415
+    assert call(server, "/api/shutdown", {}, headers={"Origin": "https://evil.example"})[0] == 403
+    assert call(server, "/api/open-folder", {}, headers={"Origin": "null"})[0] == 403
+    assert jcall(server, "/api/extract", [])[0] == 400                               # cuerpo que no es un objeto
+    ok = call(server, "/api/choose-folder", {}, headers={"Origin": f"http://localhost:{port}"})[0]
+    assert ok != 403
+
+
+def test_launcher_ping_ignores_system_proxy(server, monkeypatch):
+    """Con un proxy del sistema configurado, la comprobación local no debe salir por él."""
+    port = int(server.rsplit(":", 1)[1])
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    assert lanzador.ping(port) is True
+
+
+def test_reader_links_duplicate_chapter_titles_to_their_own_time(server, monkeypatch):
+    import ytpage
+    from conftest import make_page
+    chapters = [{"start": 0, "title": "Demo"}, {"start": 20, "title": "Pausa"}, {"start": 40, "title": "Demo"}]
+    monkeypatch.setattr(ytpage, "fetch_watch_page", lambda vid: make_page(chapters=chapters))
+    _, d = extract(server)
+    doc = jcall(server, "/api/doc?folder=" + urllib.parse.quote(d["folder"]))[1]
+    assert [(s["title"], s["time"]) for s in doc["sections"]] == [("Demo", "00:00"), ("Pausa", "00:20"), ("Demo", "00:40")]
